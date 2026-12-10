@@ -2,5 +2,5 @@
 java = "temurin-25"
 maven = "latest"
 just = "1.59.0"
-protobuf = "36.2"
+protobuf = "37.0"
 buf = "1.76.0"
