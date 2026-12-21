@@ -1,6 +1,6 @@
 [tools]
 java = "temurin-25"
 maven = "latest"
-just = "1.59.0"
-protobuf = "37.0"
+just = "1.60.0"
+protobuf = "37.1"
 buf = "1.76.0"
