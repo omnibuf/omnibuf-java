@@ -781,6 +781,8 @@ public final class OmniBufProtobuf {
                             throw new OmniBufException("omnibuf: accumulated WireMap count exceeds maxCollectionElements");
                         }
                         acc.put(k, v);
+                    } else if (valFd.getType() == FieldDescriptor.Type.ENUM && valFd.legacyEnumFieldTreatedAsClosed()) {
+                        acc.remove(k);
                     }
                 }
                 dec.endContainer(mapLimit);
@@ -847,6 +849,12 @@ public final class OmniBufProtobuf {
             Object val = readSingularScalar(dec, fd);
             if (val != null) {
                 builder.setField(fd, val);
+            } else if (fd.getType() == FieldDescriptor.Type.ENUM && fd.legacyEnumFieldTreatedAsClosed()) {
+                if (fd.getRealContainingOneof() != null) {
+                    builder.clearOneof(fd.getRealContainingOneof());
+                } else {
+                    builder.clearField(fd);
+                }
             }
         }
 

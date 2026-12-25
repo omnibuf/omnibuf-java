@@ -89,12 +89,19 @@ class BlindTest {
     }
 
     @Test
-    void blindRejectsEmptyMapWithWireExtendedValue() {
-        // Field #1 WireMap: KeyWT=WireString(10), ValWT=WireExtended(15), Count=0 (0x01)
+    void blindAllowsEmptyAndRejectsNonEmptyMapWithWireExtendedValue() {
+        // Field #1 WireMap: KeyWT=WireString(10), ValWT=WireExtended(15), Count=0 (0x01) -> valid empty map
+        OmniBufEncoder emptyExtMapEnc = new OmniBufEncoder();
+        emptyExtMapEnc.writeTag(1, WireType.WIRE_MAP);
+        emptyExtMapEnc.writeVarint(3);
+        emptyExtMapEnc.writeRawBytes(new byte[] {WireType.WIRE_STRING, WireType.WIRE_EXTENDED, 0x01});
+        assertEquals("{\"field_1\":{}}", OmniBufBlind.decodeBlindJson(emptyExtMapEnc.toByteArray()));
+
+        // Count=1 with WireExtended value must be rejected.
         OmniBufEncoder extMapEnc = new OmniBufEncoder();
         extMapEnc.writeTag(1, WireType.WIRE_MAP);
-        extMapEnc.writeVarint(3);
-        extMapEnc.writeRawBytes(new byte[] {WireType.WIRE_STRING, WireType.WIRE_EXTENDED, 0x01});
+        extMapEnc.writeVarint(5);
+        extMapEnc.writeRawBytes(new byte[] {WireType.WIRE_STRING, WireType.WIRE_EXTENDED, 0x03, 0x03, 'a'});
         byte[] extMapPkt = extMapEnc.toByteArray();
         assertThrows(OmniBufException.class, () -> OmniBufBlind.decodeBlind(extMapPkt));
     }
@@ -211,12 +218,12 @@ class BlindTest {
             () -> OmniBufBlind.decodeBlind(nestedShape.toByteArray())
         );
 
-        // 4. Public decodeBlindJson formats -0.0f / -0.0d as "-0.0" and throws on +-Infinity / NaN
+        // 4. Public decodeBlindJson formats -0.0f / -0.0d as canonical "-0" and throws on +-Infinity / NaN
         OmniBufEncoder negZeroEnc = new OmniBufEncoder();
         negZeroEnc.writeFloat32(1, -0.0f);
         negZeroEnc.writeFloat64(2, -0.0d);
         assertEquals(
-            "{\"field_1\":-0.0,\"field_2\":-0.0}",
+            "{\"field_1\":-0,\"field_2\":-0}",
             OmniBufBlind.decodeBlindJson(negZeroEnc.toByteArray())
         );
 

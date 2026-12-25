@@ -501,7 +501,7 @@ public final class OmniBufBlind {
         );
         int keyWT = hdr.keyWireType();
         int valWT = hdr.valWireType();
-        if (valWT == WireType.WIRE_EXTENDED) {
+        if (valWT == WireType.WIRE_EXTENDED && hdr.count() > 0) {
             throw new OmniBufException("omnibuf: unsupported WireExtended value in WireMap");
         }
         if (valWT != WireType.WIRE_ARRAY && valWT != WireType.WIRE_MAP) {
@@ -562,7 +562,7 @@ public final class OmniBufBlind {
             data, bodyStart, bodyEnd, opts.maxCollectionElements()
         );
         int elemWT = hdr.elemWireType();
-        if (elemWT == WireType.WIRE_EXTENDED) {
+        if (elemWT == WireType.WIRE_EXTENDED && hdr.count() > 0) {
             throw new OmniBufException("omnibuf: unsupported WireExtended in WireArray");
         }
         if ((long) target.size() + hdr.count() > opts.maxCollectionElements()) {
@@ -673,7 +673,7 @@ public final class OmniBufBlind {
         );
         int keyWT = hdr.keyWireType();
         int valWT = hdr.valWireType();
-        if (valWT == WireType.WIRE_EXTENDED) {
+        if (valWT == WireType.WIRE_EXTENDED && hdr.count() > 0) {
             throw new OmniBufException("omnibuf: unsupported WireExtended value in WireMap");
         }
         int p = hdr.payloadStart();
@@ -948,7 +948,7 @@ public final class OmniBufBlind {
     private static String formatFloat32Json(float f) {
         int bits = Float.floatToRawIntBits(f);
         if (f == 0.0f) {
-            return bits < 0 ? "-0.0" : "0";
+            return bits < 0 ? "-0" : "0";
         }
         float abs = Math.abs(f);
         boolean fixedPoint = abs >= 1e-6f && abs < 1e21f;
@@ -969,7 +969,7 @@ public final class OmniBufBlind {
     private static String formatFloat64Json(double d) {
         long bits = Double.doubleToRawLongBits(d);
         if (d == 0.0d) {
-            return bits < 0L ? "-0.0" : "0";
+            return bits < 0L ? "-0" : "0";
         }
         double abs = Math.abs(d);
         boolean fixedPoint = abs >= 1e-6d && abs < 1e21d;
