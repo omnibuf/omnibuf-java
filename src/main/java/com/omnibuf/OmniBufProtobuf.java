@@ -6,7 +6,6 @@ import com.google.protobuf.DescriptorProtos.FeatureSet;
 import com.google.protobuf.DescriptorProtos.FieldDescriptorProto;
 import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.Descriptors.Descriptor;
-import com.google.protobuf.Descriptors.EnumDescriptor;
 import com.google.protobuf.Descriptors.EnumValueDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Descriptors.FileDescriptor;
@@ -226,21 +225,6 @@ public final class OmniBufProtobuf {
         return fb.build();
     }
 
-    private static boolean isZeroDescriptorDefault(FieldDescriptor fd) {
-        Object dv = fd.getDefaultValue();
-        return switch (fd.getType()) {
-            case INT32, SINT32, UINT32, FIXED32, SFIXED32 -> dv instanceof Integer i && i == 0;
-            case INT64, SINT64, UINT64, FIXED64, SFIXED64 -> dv instanceof Long l && l == 0L;
-            case FLOAT -> dv instanceof Float f && Float.floatToRawIntBits(f) == 0;
-            case DOUBLE -> dv instanceof Double d && Double.doubleToRawLongBits(d) == 0L;
-            case BOOL -> Boolean.FALSE.equals(dv);
-            case STRING -> dv instanceof String s && s.isEmpty();
-            case BYTES -> dv instanceof ByteString bs && bs.isEmpty();
-            case ENUM -> dv instanceof EnumValueDescriptor ev && ev.getNumber() == 0;
-            default -> false;
-        };
-    }
-
     private static void validateFileSupported(FileDescriptor file) {
         FileDescriptorProto proto = file.toProto();
         if ("editions".equals(proto.getSyntax())) {
@@ -257,13 +241,6 @@ public final class OmniBufProtobuf {
                     throw new OmniBufException(
                         "omnibuf: editions extensions are not supported in "
                             + file.getName() + " (" + ext.getName() + " extends " + ext.getExtendee() + ")"
-                    );
-                }
-            }
-            for (EnumDescriptor ed : file.getEnumTypes()) {
-                if (ed.isClosed()) {
-                    throw new OmniBufException(
-                        "omnibuf: editions CLOSED enums are not supported (" + ed.getFullName() + ")"
                     );
                 }
             }
@@ -317,13 +294,6 @@ public final class OmniBufProtobuf {
                     );
                 }
             }
-            for (EnumDescriptor ed : md.getEnumTypes()) {
-                if (ed.isClosed()) {
-                    throw new OmniBufException(
-                        "omnibuf: editions CLOSED enums are not supported (" + ed.getFullName() + ")"
-                    );
-                }
-            }
             mdFeatures = resolveMessageFeatures(md);
         }
 
@@ -363,12 +333,6 @@ public final class OmniBufProtobuf {
                                 "omnibuf: editions UTF-8 NONE is not supported (" + fd.getFullName() + ".value)"
                             );
                         }
-                        if (valFd.getType() == FieldDescriptor.Type.ENUM && valFd.getEnumType().isClosed()) {
-                            throw new OmniBufException(
-                                "omnibuf: editions CLOSED enums are not supported ("
-                                    + fd.getFullName() + " -> " + valFd.getEnumType().getFullName() + ")"
-                            );
-                        }
                     }
                 }
                 if (valFd != null) {
@@ -397,17 +361,6 @@ public final class OmniBufProtobuf {
                         && fdFeatures.getUtf8Validation() != FeatureSet.Utf8Validation.VERIFY) {
                     throw new OmniBufException(
                         "omnibuf: editions UTF-8 NONE is not supported (" + fd.getFullName() + ")"
-                    );
-                }
-                if (fd.getType() == FieldDescriptor.Type.ENUM && fd.getEnumType().isClosed()) {
-                    throw new OmniBufException(
-                        "omnibuf: editions CLOSED enums are not supported ("
-                            + fd.getFullName() + " -> " + fd.getEnumType().getFullName() + ")"
-                    );
-                }
-                if (fd.hasDefaultValue() && !isZeroDescriptorDefault(fd)) {
-                    throw new OmniBufException(
-                        "omnibuf: custom non-zero default values are not supported on " + fd.getFullName()
                     );
                 }
             }

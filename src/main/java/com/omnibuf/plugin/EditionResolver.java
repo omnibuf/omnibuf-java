@@ -2,7 +2,6 @@ package com.omnibuf.plugin;
 
 import com.google.protobuf.DescriptorProtos.DescriptorProto;
 import com.google.protobuf.DescriptorProtos.Edition;
-import com.google.protobuf.DescriptorProtos.EnumDescriptorProto;
 import com.google.protobuf.DescriptorProtos.FeatureSet;
 import com.google.protobuf.DescriptorProtos.FieldDescriptorProto;
 import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
@@ -67,63 +66,6 @@ final class EditionResolver {
             .build();
     }
 
-    /**
-     * Records whether every enum declared in {@code file} is closed without throwing on
-     * unsupported dependency features (such as {@code google/protobuf/descriptor.proto}).
-     */
-    static void collectEnumClosedMap(FileDescriptorProto file, Map<String, Boolean> enumClosedOut) {
-        String protoPkg = file.getPackage();
-        String prefix = protoPkg.isEmpty() ? "." : "." + protoPkg + ".";
-        if (isEditions(file)) {
-            FeatureSet base = defaultEditionFeatures().toBuilder()
-                .mergeFrom(file.getOptions().getFeatures())
-                .build();
-            for (EnumDescriptorProto e : file.getEnumTypeList()) {
-                FeatureSet resolved = base.toBuilder().mergeFrom(e.getOptions().getFeatures()).build();
-                enumClosedOut.put(prefix + e.getName(), resolved.getEnumType() == FeatureSet.EnumType.CLOSED);
-            }
-            for (DescriptorProto msg : file.getMessageTypeList()) {
-                collectMessageEnums(prefix + msg.getName(), msg, base, enumClosedOut);
-            }
-            return;
-        }
-        boolean closedBySyntax = !"proto3".equals(file.getSyntax());
-        for (EnumDescriptorProto e : file.getEnumTypeList()) {
-            enumClosedOut.put(prefix + e.getName(), closedBySyntax);
-        }
-        for (DescriptorProto msg : file.getMessageTypeList()) {
-            collectLegacyMessageEnums(prefix + msg.getName(), msg, closedBySyntax, enumClosedOut);
-        }
-    }
-
-    private static void collectMessageEnums(
-            String fullMsgName,
-            DescriptorProto msg,
-            FeatureSet parent,
-            Map<String, Boolean> enumClosedOut) {
-        FeatureSet features = parent.toBuilder().mergeFrom(msg.getOptions().getFeatures()).build();
-        for (EnumDescriptorProto e : msg.getEnumTypeList()) {
-            FeatureSet resolved = features.toBuilder().mergeFrom(e.getOptions().getFeatures()).build();
-            enumClosedOut.put(fullMsgName + "." + e.getName(), resolved.getEnumType() == FeatureSet.EnumType.CLOSED);
-        }
-        for (DescriptorProto nested : msg.getNestedTypeList()) {
-            collectMessageEnums(fullMsgName + "." + nested.getName(), nested, features, enumClosedOut);
-        }
-    }
-
-    private static void collectLegacyMessageEnums(
-            String fullMsgName,
-            DescriptorProto msg,
-            boolean closedBySyntax,
-            Map<String, Boolean> enumClosedOut) {
-        for (EnumDescriptorProto e : msg.getEnumTypeList()) {
-            enumClosedOut.put(fullMsgName + "." + e.getName(), closedBySyntax);
-        }
-        for (DescriptorProto nested : msg.getNestedTypeList()) {
-            collectLegacyMessageEnums(fullMsgName + "." + nested.getName(), nested, closedBySyntax, enumClosedOut);
-        }
-    }
-
     static void validateFileSyntaxAndEdition(FileDescriptorProto source) {
         if (isEditions(source)) {
             int edition = extractEditionNumber(source);
@@ -171,22 +113,10 @@ final class EditionResolver {
             .mergeFrom(source.getOptions().getFeatures())
             .build();
         FileDescriptorProto.Builder file = source.toBuilder().setSyntax("proto3");
-        for (EnumDescriptorProto e : source.getEnumTypeList()) {
-            checkEnum(e, base);
-        }
         for (int i = 0; i < source.getMessageTypeCount(); i++) {
             file.setMessageType(i, resolveMessage(source.getMessageType(i), base));
         }
         return file.build();
-    }
-
-    private static void checkEnum(EnumDescriptorProto e, FeatureSet parent) {
-        FeatureSet features = parent.toBuilder().mergeFrom(e.getOptions().getFeatures()).build();
-        if (features.getEnumType() != FeatureSet.EnumType.OPEN) {
-            throw new IllegalArgumentException(
-                "omnibuf: editions CLOSED enums are not supported (" + e.getName() + ")"
-            );
-        }
     }
 
     private static DescriptorProto resolveMessage(DescriptorProto source, FeatureSet parent) {
@@ -206,9 +136,6 @@ final class EditionResolver {
 
         FeatureSet features = parent.toBuilder().mergeFrom(source.getOptions().getFeatures()).build();
         DescriptorProto.Builder msg = source.toBuilder();
-        for (EnumDescriptorProto e : source.getEnumTypeList()) {
-            checkEnum(e, features);
-        }
 
         Map<String, FeatureSet> mapFieldFeaturesByEntry = new HashMap<>();
         for (int i = 0; i < source.getFieldCount(); i++) {

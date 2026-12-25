@@ -8,6 +8,7 @@ import com.google.protobuf.DescriptorProtos.FieldDescriptorProto.Label;
 import com.google.protobuf.DescriptorProtos.FieldDescriptorProto.Type;
 import com.google.protobuf.DescriptorProtos.FileDescriptorProto;
 import com.google.protobuf.DescriptorProtos.OneofDescriptorProto;
+import com.google.protobuf.TextFormat;
 import com.google.protobuf.compiler.PluginProtos.CodeGeneratorRequest;
 import com.google.protobuf.compiler.PluginProtos.CodeGeneratorResponse;
 import com.omnibuf.wire.WireType;
@@ -110,6 +111,14 @@ public final class ProtocGenOmniBufJava {
         }
     }
 
+    private record FieldDefault(
+        boolean isNonZero,
+        String javaExpr,
+        byte[] defaultBytes
+    ) {
+        static final FieldDefault ZERO_OBJECT = new FieldDefault(false, "null", null);
+    }
+
     private record ResolvedField(
         FieldDescriptorProto proto,
         int number,
@@ -122,7 +131,8 @@ public final class ProtocGenOmniBufJava {
         OneofInfo oneof,
         FieldDescriptorProto mapKeyProto,
         FieldDescriptorProto mapValProto,
-        MessageInfo subMessage
+        MessageInfo subMessage,
+        FieldDefault defaultValue
     ) {}
 
     private record ResolvedMessage(
@@ -148,14 +158,12 @@ public final class ProtocGenOmniBufJava {
 
         try {
             Set<String> targetFiles = new HashSet<>(request.getFileToGenerateList());
-            Map<String, Boolean> enumClosedRegistry = new HashMap<>();
             Map<String, Boolean> fileIsEditions = new HashMap<>();
             Map<String, FileDescriptorProto> unresolvedDepFiles = new HashMap<>();
             List<FileDescriptorProto> processedFiles = new ArrayList<>(request.getProtoFileCount());
             for (FileDescriptorProto file : request.getProtoFileList()) {
                 boolean isEditions = EditionResolver.isEditions(file);
                 fileIsEditions.put(file.getName(), isEditions);
-                EditionResolver.collectEnumClosedMap(file, enumClosedRegistry);
                 if (targetFiles.contains(file.getName())) {
                     processedFiles.add(EditionResolver.resolve(file));
                 } else {
@@ -236,7 +244,6 @@ public final class ProtocGenOmniBufJava {
                     info,
                     registry,
                     enumRegistry,
-                    enumClosedRegistry,
                     unresolvedDepFiles,
                     validatedDepFiles,
                     resolvedCache
@@ -435,7 +442,6 @@ public final class ProtocGenOmniBufJava {
             MessageInfo info,
             Map<String, MessageInfo> registry,
             Map<String, EnumDescriptorProto> enumRegistry,
-            Map<String, Boolean> enumClosedRegistry,
             Map<String, FileDescriptorProto> unresolvedDepFiles,
             Set<String> validatedDepFiles,
             Map<String, ResolvedMessage> resolvedCache) {
@@ -485,7 +491,7 @@ public final class ProtocGenOmniBufJava {
             List<Integer> memberNums = new ArrayList<>(sortedMembers.size());
             List<String> memberMasks = new ArrayList<>(sortedMembers.size());
             for (FieldDescriptorProto mfd : sortedMembers) {
-                validateFieldSupported(info, mfd, registry, enumRegistry, enumClosedRegistry);
+                validateFieldSupported(info, mfd, registry, enumRegistry);
                 memberNums.add(mfd.getNumber());
                 memberMasks.add(wireMaskExpr(mfd.getType()));
             }
@@ -521,7 +527,7 @@ public final class ProtocGenOmniBufJava {
                 );
             }
 
-            validateFieldSupported(info, fd, registry, enumRegistry, enumClosedRegistry);
+            validateFieldSupported(info, fd, registry, enumRegistry);
 
             String protoName = fd.getName();
             String[] names = sanitizeNames(protoName, number, usedCamels, usedPascals);
@@ -535,7 +541,7 @@ public final class ProtocGenOmniBufJava {
                     FieldDescriptorProto kf = mapEntry.getField(0);
                     FieldDescriptorProto vf = mapEntry.getField(1);
                     validateMapKeyType(info, fd, kf);
-                    validateMapValueType(info, fd, vf, registry, enumRegistry, enumClosedRegistry);
+                    validateMapValueType(info, fd, vf, registry, enumRegistry);
                     MessageInfo valSub = vf.getType() == Type.TYPE_MESSAGE
                         ? registry.get(normalizeTypeName(vf.getTypeName()))
                         : null;
@@ -544,14 +550,14 @@ public final class ProtocGenOmniBufJava {
                             valSub,
                             registry,
                             enumRegistry,
-                            enumClosedRegistry,
                             unresolvedDepFiles,
                             validatedDepFiles,
                             resolvedCache
                         );
                     }
                     fields.add(new ResolvedField(
-                        fd, number, protoName, camel, pascal, true, false, false, null, kf, vf, valSub
+                        fd, number, protoName, camel, pascal, true, false, false, null, kf, vf, valSub,
+                        FieldDefault.ZERO_OBJECT
                     ));
                     continue;
                 }
@@ -565,6 +571,18 @@ public final class ProtocGenOmniBufJava {
                 && fd.getType() != Type.TYPE_MESSAGE
                 && (fd.getProto3Optional() || info.isProto2());
 
+            FieldDefault fieldDefault = resolveFieldDefault(info, fd, enumRegistry, repeated);
+            if (!repeated
+                    && oneof == null
+                    && !explicitScalarPresence
+                    && fd.hasDefaultValue()
+                    && fieldDefault.isNonZero()) {
+                throw new PluginValidationException(
+                    "omnibuf: custom non-zero default values require explicit field presence on "
+                        + info.protoFullName() + "." + fd.getName()
+                );
+            }
+
             MessageInfo sub = fd.getType() == Type.TYPE_MESSAGE
                 ? registry.get(normalizeTypeName(fd.getTypeName()))
                 : null;
@@ -573,7 +591,6 @@ public final class ProtocGenOmniBufJava {
                     sub,
                     registry,
                     enumRegistry,
-                    enumClosedRegistry,
                     unresolvedDepFiles,
                     validatedDepFiles,
                     resolvedCache
@@ -582,7 +599,7 @@ public final class ProtocGenOmniBufJava {
 
             fields.add(new ResolvedField(
                 fd, number, protoName, camel, pascal, false, repeated, explicitScalarPresence,
-                oneof, null, null, sub
+                oneof, null, null, sub, fieldDefault
             ));
         }
 
@@ -593,8 +610,7 @@ public final class ProtocGenOmniBufJava {
             MessageInfo info,
             FieldDescriptorProto fd,
             Map<String, MessageInfo> registry,
-            Map<String, EnumDescriptorProto> enumRegistry,
-            Map<String, Boolean> enumClosedRegistry) {
+            Map<String, EnumDescriptorProto> enumRegistry) {
         String qualifiedField = info.protoFullName() + "." + fd.getName();
         if (fd.getType() == Type.TYPE_GROUP) {
             throw new PluginValidationException(
@@ -604,12 +620,6 @@ public final class ProtocGenOmniBufJava {
         if (fd.getLabel() == Label.LABEL_REQUIRED) {
             throw new PluginValidationException(
                 "omnibuf: required fields are not supported: " + qualifiedField
-            );
-        }
-        if (fd.hasDefaultValue() && !isZeroProtoDefault(fd, enumRegistry)) {
-            throw new PluginValidationException(
-                "omnibuf: custom non-zero default values are not supported on "
-                    + qualifiedField + " (default=\"" + fd.getDefaultValue() + "\")"
             );
         }
         if (fd.getType() == Type.TYPE_MESSAGE) {
@@ -624,11 +634,6 @@ public final class ProtocGenOmniBufJava {
             if (!enumRegistry.isEmpty() && !enumRegistry.containsKey(typeName)) {
                 throw new PluginValidationException(
                     "omnibuf: unresolved enum type " + typeName + " on " + qualifiedField
-                );
-            }
-            if (info.isEditions() && Boolean.TRUE.equals(enumClosedRegistry.get(typeName))) {
-                throw new PluginValidationException(
-                    "omnibuf: editions CLOSED enums are not supported (" + qualifiedField + " -> " + typeName + ")"
                 );
             }
         }
@@ -661,8 +666,7 @@ public final class ProtocGenOmniBufJava {
             FieldDescriptorProto mapField,
             FieldDescriptorProto vf,
             Map<String, MessageInfo> registry,
-            Map<String, EnumDescriptorProto> enumRegistry,
-            Map<String, Boolean> enumClosedRegistry) {
+            Map<String, EnumDescriptorProto> enumRegistry) {
         String qualifiedField = info.protoFullName() + "." + mapField.getName();
         if (vf.getType() == Type.TYPE_GROUP) {
             throw new PluginValidationException(
@@ -683,51 +687,226 @@ public final class ProtocGenOmniBufJava {
                     "omnibuf: unresolved map value enum type " + typeName + " on " + qualifiedField
                 );
             }
-            if (info.isEditions() && Boolean.TRUE.equals(enumClosedRegistry.get(typeName))) {
-                throw new PluginValidationException(
-                    "omnibuf: editions CLOSED enums are not supported (" + qualifiedField + " -> " + typeName + ")"
+        }
+    }
+
+    private static FieldDefault resolveFieldDefault(
+            MessageInfo info,
+            FieldDescriptorProto fd,
+            Map<String, EnumDescriptorProto> enumRegistry,
+            boolean isRepeated) {
+        if (isRepeated || fd.getType() == Type.TYPE_MESSAGE) {
+            return FieldDefault.ZERO_OBJECT;
+        }
+        String qualifiedField = info.protoFullName() + "." + fd.getName();
+        if (fd.getType() == Type.TYPE_ENUM) {
+            String typeName = normalizeTypeName(fd.getTypeName());
+            EnumDescriptorProto ed = enumRegistry.get(typeName);
+            int num;
+            if (fd.hasDefaultValue()) {
+                String dv = fd.getDefaultValue();
+                if (ed == null) {
+                    throw new PluginValidationException(
+                        "omnibuf: unresolved enum type " + typeName + " for default \"" + dv + "\" on " + qualifiedField
+                    );
+                }
+                Integer matched = null;
+                for (EnumValueDescriptorProto ev : ed.getValueList()) {
+                    if (ev.getName().equals(dv)) {
+                        matched = ev.getNumber();
+                        break;
+                    }
+                }
+                if (matched == null) {
+                    throw new PluginValidationException(
+                        "omnibuf: unknown enum default value \"" + dv + "\" on " + qualifiedField
+                    );
+                }
+                num = matched;
+            } else {
+                num = (ed != null && ed.getValueCount() > 0) ? ed.getValue(0).getNumber() : 0;
+            }
+            String expr = num == Integer.MIN_VALUE ? "Integer.MIN_VALUE" : Integer.toString(num);
+            return new FieldDefault(num != 0, expr, null);
+        }
+
+        if (!fd.hasDefaultValue()) {
+            return switch (fd.getType()) {
+                case TYPE_INT32, TYPE_SINT32, TYPE_UINT32, TYPE_FIXED32, TYPE_SFIXED32 ->
+                    new FieldDefault(false, "0", null);
+                case TYPE_INT64, TYPE_SINT64, TYPE_UINT64, TYPE_FIXED64, TYPE_SFIXED64 ->
+                    new FieldDefault(false, "0L", null);
+                case TYPE_BOOL -> new FieldDefault(false, "false", null);
+                case TYPE_FLOAT -> new FieldDefault(false, "0.0f", null);
+                case TYPE_DOUBLE -> new FieldDefault(false, "0.0d", null);
+                case TYPE_STRING -> new FieldDefault(false, "\"\"", null);
+                case TYPE_BYTES -> new FieldDefault(false, "EMPTY_BYTES", null);
+                default -> FieldDefault.ZERO_OBJECT;
+            };
+        }
+
+        String dv = fd.getDefaultValue();
+        try {
+            return switch (fd.getType()) {
+                case TYPE_BOOL -> {
+                    if ("true".equals(dv)) {
+                        yield new FieldDefault(true, "true", null);
+                    }
+                    if ("false".equals(dv)) {
+                        yield new FieldDefault(false, "false", null);
+                    }
+                    throw new PluginValidationException(
+                        "omnibuf: invalid boolean default \"" + dv + "\" on " + qualifiedField
+                    );
+                }
+                case TYPE_INT32, TYPE_SINT32, TYPE_SFIXED32 -> {
+                    int v = Integer.parseInt(dv);
+                    String expr = v == Integer.MIN_VALUE ? "Integer.MIN_VALUE" : Integer.toString(v);
+                    yield new FieldDefault(v != 0, expr, null);
+                }
+                case TYPE_UINT32, TYPE_FIXED32 -> {
+                    int v = Integer.parseUnsignedInt(dv);
+                    String expr = v < 0 ? "0x" + Integer.toHexString(v) : Integer.toString(v);
+                    yield new FieldDefault(v != 0, expr, null);
+                }
+                case TYPE_INT64, TYPE_SINT64, TYPE_SFIXED64 -> {
+                    long v = Long.parseLong(dv);
+                    String expr = v == Long.MIN_VALUE ? "Long.MIN_VALUE" : v + "L";
+                    yield new FieldDefault(v != 0L, expr, null);
+                }
+                case TYPE_UINT64, TYPE_FIXED64 -> {
+                    long v = Long.parseUnsignedLong(dv);
+                    String expr = v < 0L ? "0x" + Long.toHexString(v) + "L" : v + "L";
+                    yield new FieldDefault(v != 0L, expr, null);
+                }
+                case TYPE_FLOAT -> {
+                    float v = parseProtoFloatDefault(dv);
+                    int bits = Float.floatToRawIntBits(v);
+                    String expr;
+                    if (Float.isNaN(v)) {
+                        expr = "Float.NaN";
+                    } else if (v == Float.POSITIVE_INFINITY) {
+                        expr = "Float.POSITIVE_INFINITY";
+                    } else if (v == Float.NEGATIVE_INFINITY) {
+                        expr = "Float.NEGATIVE_INFINITY";
+                    } else if (bits == 0x8000_0000) {
+                        expr = "-0.0f";
+                    } else if (bits == 0) {
+                        expr = "0.0f";
+                    } else {
+                        expr = Float.toString(v) + "f";
+                    }
+                    yield new FieldDefault(bits != 0, expr, null);
+                }
+                case TYPE_DOUBLE -> {
+                    double v = parseProtoDoubleDefault(dv);
+                    long bits = Double.doubleToRawLongBits(v);
+                    String expr;
+                    if (Double.isNaN(v)) {
+                        expr = "Double.NaN";
+                    } else if (v == Double.POSITIVE_INFINITY) {
+                        expr = "Double.POSITIVE_INFINITY";
+                    } else if (v == Double.NEGATIVE_INFINITY) {
+                        expr = "Double.NEGATIVE_INFINITY";
+                    } else if (bits == 0x8000_0000_0000_0000L) {
+                        expr = "-0.0d";
+                    } else if (bits == 0L) {
+                        expr = "0.0d";
+                    } else {
+                        expr = Double.toString(v) + "d";
+                    }
+                    yield new FieldDefault(bits != 0L, expr, null);
+                }
+                case TYPE_STRING -> {
+                    if (dv.isEmpty()) {
+                        yield new FieldDefault(false, "\"\"", null);
+                    }
+                    yield new FieldDefault(true, javaStringLiteral(dv), null);
+                }
+                case TYPE_BYTES -> {
+                    if (dv.isEmpty()) {
+                        yield new FieldDefault(false, "EMPTY_BYTES", null);
+                    }
+                    byte[] raw = TextFormat.unescapeBytes(dv).toByteArray();
+                    if (raw.length == 0) {
+                        yield new FieldDefault(false, "EMPTY_BYTES", null);
+                    }
+                    yield new FieldDefault(true, "DEFAULT_BYTES_" + fd.getNumber() + ".clone()", raw);
+                }
+                default -> throw new PluginValidationException(
+                    "omnibuf: unsupported default value on " + qualifiedField
                 );
+            };
+        } catch (NumberFormatException | TextFormat.InvalidEscapeSequenceException e) {
+            throw new PluginValidationException(
+                "omnibuf: invalid default value \"" + dv + "\" on " + qualifiedField + ": " + e.getMessage()
+            );
+        }
+    }
+
+    private static float parseProtoFloatDefault(String dv) {
+        return switch (dv) {
+            case "inf", "+inf", "Infinity", "+Infinity" -> Float.POSITIVE_INFINITY;
+            case "-inf", "-Infinity" -> Float.NEGATIVE_INFINITY;
+            case "nan", "+nan", "-nan", "NaN", "+NaN", "-NaN" -> Float.NaN;
+            default -> Float.parseFloat(dv);
+        };
+    }
+
+    private static double parseProtoDoubleDefault(String dv) {
+        return switch (dv) {
+            case "inf", "+inf", "Infinity", "+Infinity" -> Double.POSITIVE_INFINITY;
+            case "-inf", "-Infinity" -> Double.NEGATIVE_INFINITY;
+            case "nan", "+nan", "-nan", "NaN", "+NaN", "-NaN" -> Double.NaN;
+            default -> Double.parseDouble(dv);
+        };
+    }
+
+    private static String defaultBytesConstName(ResolvedField f) {
+        return "DEFAULT_BYTES_" + f.number();
+    }
+
+    private static void emitDefaultBytesConstants(StringBuilder sb, List<ResolvedField> fields) {
+        for (ResolvedField f : fields) {
+            byte[] defBytes = f.defaultValue().defaultBytes();
+            if (defBytes != null && defBytes.length > 0) {
+                sb.append("    private static final byte[] ").append(defaultBytesConstName(f))
+                    .append(" = new byte[] {");
+                for (int i = 0; i < defBytes.length; i++) {
+                    if (i > 0) {
+                        sb.append(", ");
+                    }
+                    sb.append(defBytes[i]);
+                }
+                sb.append("};\n");
             }
         }
     }
 
-    private static boolean isZeroProtoDefault(
-            FieldDescriptorProto fd, Map<String, EnumDescriptorProto> enumRegistry) {
-        String dv = fd.getDefaultValue();
-        return switch (fd.getType()) {
-            case TYPE_STRING, TYPE_BYTES -> dv.isEmpty();
-            case TYPE_BOOL -> "false".equals(dv);
-            case TYPE_INT32,
-                 TYPE_INT64,
-                 TYPE_UINT32,
-                 TYPE_UINT64,
-                 TYPE_SINT32,
-                 TYPE_SINT64,
-                 TYPE_FIXED32,
-                 TYPE_FIXED64,
-                 TYPE_SFIXED32,
-                 TYPE_SFIXED64 -> "0".equals(dv);
-            case TYPE_FLOAT, TYPE_DOUBLE -> {
-                try {
-                    yield Double.doubleToRawLongBits(Double.parseDouble(dv)) == 0L;
-                } catch (NumberFormatException e) {
-                    yield false;
-                }
-            }
-            case TYPE_ENUM -> {
-                EnumDescriptorProto ed = enumRegistry.get(normalizeTypeName(fd.getTypeName()));
-                if (ed == null) {
-                    yield false;
-                }
-                for (EnumValueDescriptorProto ev : ed.getValueList()) {
-                    if (ev.getName().equals(dv)) {
-                        yield ev.getNumber() == 0;
+    private static String javaStringLiteral(String s) {
+        StringBuilder sb = new StringBuilder(s.length() + 2);
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '"' -> sb.append("\\\"");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                default -> {
+                    if (c < 0x20 || c >= 0x7F) {
+                        sb.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
                     }
                 }
-                yield false;
             }
-            default -> false;
-        };
+        }
+        sb.append('"');
+        return sb.toString();
     }
 
     private static String normalizeTypeName(String typeName) {
@@ -786,7 +965,9 @@ public final class ProtocGenOmniBufJava {
         sb.append("import java.util.Map;\n\n");
 
         sb.append("public final class ").append(info.modelClass()).append(" {\n");
-        sb.append("    static final byte[] EMPTY_BYTES = new byte[0];\n\n");
+        sb.append("    static final byte[] EMPTY_BYTES = new byte[0];\n");
+        emitDefaultBytesConstants(sb, fields);
+        sb.append('\n');
 
         for (ResolvedField f : fields) {
             String init = modelFieldDeclInit(f);
@@ -2998,6 +3179,7 @@ public final class ProtocGenOmniBufJava {
 
         sb.append("public final class ").append(info.opaqueClass()).append(" {\n");
         sb.append("    private static final byte[] EMPTY_BYTES = new byte[0];\n");
+        emitDefaultBytesConstants(sb, fields);
         if (useBitSet) {
             sb.append("    private static final BitSet EMPTY_BIT_SET = new BitSet(0);\n");
         }
@@ -3433,6 +3615,14 @@ public final class ProtocGenOmniBufJava {
 
         String fType = javaFieldType(f);
         String readerMethod = opaqueScalarReader(f.proto().getType());
+        boolean nonZeroDefault = f.defaultValue().isNonZero();
+        boolean hasNonEmptyDefaultBytes = f.proto().getType() == Type.TYPE_BYTES
+            && f.defaultValue().defaultBytes() != null
+            && f.defaultValue().defaultBytes().length > 0;
+        String opaqueDefaultArg = hasNonEmptyDefaultBytes
+            ? defaultBytesConstName(f)
+            : f.defaultValue().javaExpr();
+
         sb.append("    public ").append(fType).append(" get").append(f.pascalName()).append("() {\n");
         if (f.oneof() != null) {
             sb.append("        if (get").append(f.oneof().pascalName()).append("Case() != ")
@@ -3442,13 +3632,33 @@ public final class ProtocGenOmniBufJava {
         }
         sb.append("        DirtyState d = this.dirty;\n");
         sb.append("        if (").append(dirtyCheck).append(") {\n");
-        sb.append("            return d.dirty_").append(f.camelName()).append(";\n");
+        if (hasNonEmptyDefaultBytes && f.hasExplicitScalarPresence()) {
+            sb.append("            return d.dirtyPresent_").append(f.camelName())
+                .append(" ? d.dirty_").append(f.camelName())
+                .append(" : ").append(defaultBytesConstName(f)).append(".clone();\n");
+        } else {
+            sb.append("            return d.dirty_").append(f.camelName()).append(";\n");
+        }
         sb.append("        }\n");
         sb.append("        long[] idx = getOrBuildIndex();\n");
         sb.append("        if (idx != null) {\n");
-        sb.append("            return com.omnibuf.wire.OmniBufOpaque.").append(readerMethod).append("Indexed(idx, buffer, offset, length, ").append(fnum).append(");\n");
+        if (nonZeroDefault) {
+            sb.append("            return com.omnibuf.wire.OmniBufOpaque.").append(readerMethod)
+                .append("Indexed(idx, buffer, offset, length, ").append(fnum)
+                .append(", ").append(opaqueDefaultArg).append(");\n");
+        } else {
+            sb.append("            return com.omnibuf.wire.OmniBufOpaque.").append(readerMethod)
+                .append("Indexed(idx, buffer, offset, length, ").append(fnum).append(");\n");
+        }
         sb.append("        }\n");
-        sb.append("        return com.omnibuf.wire.OmniBufOpaque.").append(readerMethod).append("(buffer, offset, length, ").append(fnum).append(");\n");
+        if (nonZeroDefault) {
+            sb.append("        return com.omnibuf.wire.OmniBufOpaque.").append(readerMethod)
+                .append("(buffer, offset, length, ").append(fnum)
+                .append(", ").append(opaqueDefaultArg).append(");\n");
+        } else {
+            sb.append("        return com.omnibuf.wire.OmniBufOpaque.").append(readerMethod)
+                .append("(buffer, offset, length, ").append(fnum).append(");\n");
+        }
         sb.append("    }\n\n");
 
         if (f.proto().getType() == Type.TYPE_BYTES) {
@@ -3456,19 +3666,42 @@ public final class ProtocGenOmniBufJava {
             if (f.oneof() != null) {
                 sb.append("        if (get").append(f.oneof().pascalName()).append("Case() != ")
                     .append(fnum).append(") {\n");
-                sb.append("            return new com.omnibuf.wire.OmniBufOpaque.PacketView(EMPTY_BYTES, 0, 0);\n");
+                if (hasNonEmptyDefaultBytes) {
+                    sb.append("            byte[] def = ").append(defaultBytesConstName(f)).append(".clone();\n");
+                    sb.append("            return new com.omnibuf.wire.OmniBufOpaque.PacketView(def, 0, def.length);\n");
+                } else {
+                    sb.append("            return new com.omnibuf.wire.OmniBufOpaque.PacketView(EMPTY_BYTES, 0, 0);\n");
+                }
                 sb.append("        }\n");
             }
             sb.append("        DirtyState d = this.dirty;\n");
             sb.append("        if (").append(dirtyCheck).append(") {\n");
-            sb.append("            byte[] b = d.dirty_").append(f.camelName()).append(";\n");
+            if (hasNonEmptyDefaultBytes && f.hasExplicitScalarPresence()) {
+                sb.append("            byte[] b = d.dirtyPresent_").append(f.camelName())
+                    .append(" ? d.dirty_").append(f.camelName())
+                    .append(" : ").append(defaultBytesConstName(f)).append(".clone();\n");
+            } else {
+                sb.append("            byte[] b = d.dirty_").append(f.camelName()).append(";\n");
+            }
             sb.append("            return new com.omnibuf.wire.OmniBufOpaque.PacketView(b, 0, b.length);\n");
             sb.append("        }\n");
             sb.append("        long[] idx = getOrBuildIndex();\n");
             sb.append("        if (idx != null) {\n");
-            sb.append("            return com.omnibuf.wire.OmniBufOpaque.readBytesViewIndexed(idx, buffer, offset, length, ").append(fnum).append(");\n");
+            if (hasNonEmptyDefaultBytes) {
+                sb.append("            return com.omnibuf.wire.OmniBufOpaque.readBytesViewIndexed(idx, buffer, offset, length, ")
+                    .append(fnum).append(", ").append(defaultBytesConstName(f)).append(");\n");
+            } else {
+                sb.append("            return com.omnibuf.wire.OmniBufOpaque.readBytesViewIndexed(idx, buffer, offset, length, ")
+                    .append(fnum).append(");\n");
+            }
             sb.append("        }\n");
-            sb.append("        return com.omnibuf.wire.OmniBufOpaque.readBytesView(buffer, offset, length, ").append(fnum).append(");\n");
+            if (hasNonEmptyDefaultBytes) {
+                sb.append("        return com.omnibuf.wire.OmniBufOpaque.readBytesView(buffer, offset, length, ")
+                    .append(fnum).append(", ").append(defaultBytesConstName(f)).append(");\n");
+            } else {
+                sb.append("        return com.omnibuf.wire.OmniBufOpaque.readBytesView(buffer, offset, length, ")
+                    .append(fnum).append(");\n");
+            }
             sb.append("    }\n\n");
 
             sb.append("    public ByteBuffer get").append(f.pascalName()).append("Buffer() {\n");
@@ -3562,8 +3795,11 @@ public final class ProtocGenOmniBufJava {
     }
 
     private static String modelFieldDeclInit(ResolvedField f) {
-        if (f.isMap() || f.isRepeated()) {
+        if (f.isMap() || f.isRepeated() || f.proto().getType() == Type.TYPE_MESSAGE) {
             return null;
+        }
+        if (f.defaultValue().isNonZero()) {
+            return f.defaultValue().javaExpr();
         }
         return switch (f.proto().getType()) {
             case TYPE_STRING -> "\"\"";
@@ -3573,16 +3809,7 @@ public final class ProtocGenOmniBufJava {
     }
 
     private static String javaScalarResetExpr(ResolvedField f) {
-        return switch (f.proto().getType()) {
-            case TYPE_INT32, TYPE_SINT32, TYPE_UINT32, TYPE_FIXED32, TYPE_SFIXED32, TYPE_ENUM -> "0";
-            case TYPE_INT64, TYPE_SINT64, TYPE_UINT64, TYPE_FIXED64, TYPE_SFIXED64 -> "0L";
-            case TYPE_BOOL -> "false";
-            case TYPE_FLOAT -> "0.0f";
-            case TYPE_DOUBLE -> "0.0d";
-            case TYPE_STRING -> "\"\"";
-            case TYPE_BYTES -> "EMPTY_BYTES";
-            default -> "null";
-        };
+        return f.defaultValue().javaExpr();
     }
 
     private static String opaqueDirtyResetExpr(ResolvedField f) {

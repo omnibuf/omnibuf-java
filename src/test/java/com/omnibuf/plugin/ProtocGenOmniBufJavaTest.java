@@ -470,7 +470,7 @@ class ProtocGenOmniBufJavaTest {
     }
 
     @Test
-    void pluginReturnsCleanErrorResponseForGroupExtensionsAndNonZeroProto2Defaults() {
+    void pluginReturnsCleanErrorResponseForGroupAndExtensions() {
         // 1. TYPE_GROUP rejected via CodeGeneratorResponse.error
         FileDescriptorProto groupFile = FileDescriptorProto.newBuilder()
             .setName("bad_group.proto")
@@ -519,12 +519,15 @@ class ProtocGenOmniBufJavaTest {
         );
         assertTrue(extResp.hasError());
         assertEquals(0, extResp.getFileCount());
+    }
 
-        // 3. Non-zero proto2 custom default_value rejected via CodeGeneratorResponse.error
+    @Test
+    void pluginSupportsProto2CustomNonZeroDefaults(@TempDir Path tempDir) throws Exception {
         FileDescriptorProto defFile = FileDescriptorProto.newBuilder()
-            .setName("bad_default.proto")
-            .setPackage("bad")
+            .setName("proto2_defaults.proto")
+            .setPackage("good")
             .setSyntax("proto2")
+            .setOptions(FileOptions.newBuilder().setJavaPackage("com.omnibuf.gen.p2def"))
             .addMessageType(
                 DescriptorProto.newBuilder()
                     .setName("CustomDefault")
@@ -536,15 +539,98 @@ class ProtocGenOmniBufJavaTest {
                             .setType(FieldDescriptorProto.Type.TYPE_INT32)
                             .setDefaultValue("42")
                     )
+                    .addField(
+                        FieldDescriptorProto.newBuilder()
+                            .setName("neg_zero")
+                            .setNumber(2)
+                            .setLabel(FieldDescriptorProto.Label.LABEL_OPTIONAL)
+                            .setType(FieldDescriptorProto.Type.TYPE_DOUBLE)
+                            .setDefaultValue("-0.0")
+                    )
             )
             .build();
         CodeGeneratorResponse defResp = ProtocGenOmniBufJava.generate(
             CodeGeneratorRequest.newBuilder()
                 .addProtoFile(defFile)
-                .addFileToGenerate("bad_default.proto")
+                .addFileToGenerate("proto2_defaults.proto")
                 .build()
         );
-        assertTrue(defResp.hasError());
-        assertEquals(0, defResp.getFileCount());
+        assertFalse(defResp.hasError(), () -> "Unexpected plugin error: " + defResp.getError());
+        assertEquals(3, defResp.getFileCount());
+
+        Path srcDir = tempDir.resolve("src");
+        Path classesDir = tempDir.resolve("classes");
+        Files.createDirectories(classesDir);
+        List<Path> javaFiles = new ArrayList<>();
+        for (CodeGeneratorResponse.File f : defResp.getFileList()) {
+            Path p = srcDir.resolve(f.getName());
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, f.getContent(), StandardCharsets.UTF_8);
+            javaFiles.add(p);
+        }
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        assertNotNull(compiler);
+        StringWriter diagOut = new StringWriter();
+        try (StandardJavaFileManager fm = compiler.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
+            Iterable<? extends javax.tools.JavaFileObject> units = fm.getJavaFileObjectsFromPaths(javaFiles);
+            List<String> options = List.of(
+                "-classpath", System.getProperty("java.class.path"),
+                "-d", classesDir.toString(),
+                "-Xlint:all,-this-escape",
+                "-Werror"
+            );
+            boolean ok = compiler.getTask(diagOut, fm, null, options, null, units).call();
+            assertTrue(ok, () -> "Generated proto2 defaults code failed javac:\n" + diagOut);
+        }
+
+        try (URLClassLoader loader = new URLClassLoader(
+                new URL[] {classesDir.toUri().toURL()},
+                ProtocGenOmniBufJavaTest.class.getClassLoader())) {
+            Class<?> modelCls = loader.loadClass("com.omnibuf.gen.p2def.OmniBufCustomDefault");
+            Class<?> codecCls = loader.loadClass("com.omnibuf.gen.p2def.CustomDefaultOmniBuf");
+            Class<?> opaqueCls = loader.loadClass("com.omnibuf.gen.p2def.OpaqueCustomDefault");
+
+            Object empty = modelCls.getConstructor().newInstance();
+            assertFalse((Boolean) modelCls.getMethod("hasRetries").invoke(empty));
+            assertEquals(42, modelCls.getMethod("getRetries").invoke(empty));
+            assertFalse((Boolean) modelCls.getMethod("hasNegZero").invoke(empty));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) modelCls.getMethod("getNegZero").invoke(empty))
+            );
+
+            byte[] emptyWire = (byte[]) codecCls.getMethod("marshal", modelCls).invoke(null, empty);
+            assertEquals(0, emptyWire.length);
+
+            // Replace mode resets populated target back to defaults
+            Object target = modelCls.getConstructor().newInstance();
+            modelCls.getMethod("setRetries", int.class).invoke(target, 0);
+            modelCls.getMethod("setNegZero", double.class).invoke(target, 0.0d);
+            byte[] zeroWire = (byte[]) codecCls.getMethod("marshal", modelCls).invoke(null, target);
+            assertTrue(zeroWire.length > 0);
+
+            codecCls.getMethod("unmarshal", byte[].class, modelCls).invoke(null, emptyWire, target);
+            assertFalse((Boolean) modelCls.getMethod("hasRetries").invoke(target));
+            assertEquals(42, modelCls.getMethod("getRetries").invoke(target));
+            assertFalse((Boolean) modelCls.getMethod("hasNegZero").invoke(target));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) modelCls.getMethod("getNegZero").invoke(target))
+            );
+
+            // Opaque resolves absent to default and explicit zero to 0 / +0.0
+            Object opEmpty = opaqueCls.getConstructor(byte[].class).newInstance((Object) emptyWire);
+            assertEquals(42, opaqueCls.getMethod("getRetries").invoke(opEmpty));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) opaqueCls.getMethod("getNegZero").invoke(opEmpty))
+            );
+            Object opZero = opaqueCls.getConstructor(byte[].class).newInstance((Object) zeroWire);
+            assertEquals(0, opaqueCls.getMethod("getRetries").invoke(opZero));
+            assertEquals(
+                0L,
+                Double.doubleToRawLongBits((Double) opaqueCls.getMethod("getNegZero").invoke(opZero))
+            );
+        }
     }
 }

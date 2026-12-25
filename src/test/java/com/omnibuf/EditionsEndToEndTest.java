@@ -985,88 +985,708 @@ class EditionsEndToEndTest {
     }
 
     @Test
-    void negativeTestsClosedEnumsLegacyRequiredUtf8NoneCustomDefaultsAndExtensions(
-            @TempDir Path tempDir) throws Exception {
-        // 1. Declared CLOSED enum (top-level and nested)
-        String closedTopProto = """
-            edition = "2023";
-            package bad.closed1;
-            enum ClosedTop {
-              option features.enum_type = CLOSED;
-              CLOSED_TOP_UNSPECIFIED = 0;
-            }
-            message Holder {
-              int32 x = 1;
-            }
-            """;
-        assertBothRejected(tempDir.resolve("c1"), "closed1.proto", closedTopProto, "Holder", "CLOSED");
+    @SuppressWarnings("unchecked")
+    void editionsClosedEnumsEndToEndLocalNestedImportedAndUnknownValues(@TempDir Path tempDir)
+            throws Exception {
+        Path workDir = tempDir.resolve("closed_enums");
+        Path protoDir = workDir.resolve("proto");
+        Path javaOutDir = workDir.resolve("pb_java");
+        Path pluginOutDir = workDir.resolve("omnibuf_java");
+        Path classesDir = workDir.resolve("classes");
+        Files.createDirectories(protoDir);
+        Files.createDirectories(javaOutDir);
+        Files.createDirectories(pluginOutDir);
+        Files.createDirectories(classesDir);
 
-        String closedNestedProto = """
-            edition = "2023";
-            package bad.closed2;
-            message Holder {
-              enum ClosedInner {
-                option features.enum_type = CLOSED;
-                CLOSED_INNER_UNSPECIFIED = 0;
-              }
-              ClosedInner e = 1;
-            }
-            """;
-        assertBothRejected(tempDir.resolve("c2"), "closed2.proto", closedNestedProto, "Holder", "CLOSED");
-
-        // 2. Cross-file reference to a proto2 closed enum (singular & map value!)
-        Path crossDir = tempDir.resolve("cross");
-        Files.createDirectories(crossDir);
-        Files.writeString(crossDir.resolve("p2_enum.proto"), """
+        // Imported proto2 closed enums (non-zero first enumerator AND zero-first for map value)
+        Files.writeString(protoDir.resolve("p2_closed.proto"), """
             syntax = "proto2";
-            package bad.p2;
+            package closed.p2;
+            option java_package = "com.omnibuf.editions.closed.p2";
+            option java_multiple_files = true;
+
             enum LegacyClosed {
-              LEGACY_ZERO = 0;
-              LEGACY_ONE = 1;
+              LEGACY_TEN = 10;
+              LEGACY_TWENTY = 20;
             }
-            """, StandardCharsets.UTF_8);
-        Files.writeString(crossDir.resolve("uses_p2_enum.proto"), """
-            edition = "2024";
-            package bad.cross;
-            import "p2_enum.proto";
-            message UsesClosed {
-              bad.p2.LegacyClosed status = 1;
-            }
-            message UsesClosedMap {
-              map<string, bad.p2.LegacyClosed> statuses = 1;
-            }
-            """, StandardCharsets.UTF_8);
-        FileDescriptorSet crossFds = runProtocDescriptorSet(crossDir, "uses_p2_enum.proto");
-        assertPluginErrorContains(crossFds.getFileList(), "uses_p2_enum.proto", "CLOSED");
-        FileDescriptor crossFd = buildFileDescriptor(crossFds, "uses_p2_enum.proto");
-        assertReflectionRejected(crossFd.findMessageTypeByName("UsesClosed"), "CLOSED");
-        assertReflectionRejected(crossFd.findMessageTypeByName("UsesClosedMap"), "CLOSED");
 
-        // 3. Cross-file reference to an Editions CLOSED enum
-        Path crossEdDir = tempDir.resolve("cross_ed");
-        Files.createDirectories(crossEdDir);
-        Files.writeString(crossEdDir.resolve("ed_closed.proto"), """
+            enum LegacyMapClosed {
+              LEGACY_MAP_ZERO = 0;
+              LEGACY_MAP_ONE = 1;
+            }
+            """, StandardCharsets.UTF_8);
+
+        // Imported Editions 2023 CLOSED enum with negative first enumerator
+        Files.writeString(protoDir.resolve("ed_closed_dep.proto"), """
             edition = "2023";
-            package bad.edclosed;
-            enum ClosedEd {
-              option features.enum_type = CLOSED;
-              CLOSED_ED_ZERO = 0;
-            }
-            """, StandardCharsets.UTF_8);
-        Files.writeString(crossEdDir.resolve("uses_ed_closed.proto"), """
-            edition = "2026";
-            package bad.cross2;
-            import "ed_closed.proto";
-            message UsesEdClosed {
-              repeated bad.edclosed.ClosedEd items = 1;
-            }
-            """, StandardCharsets.UTF_8);
-        FileDescriptorSet crossEdFds = runProtocDescriptorSet(crossEdDir, "uses_ed_closed.proto");
-        assertPluginErrorContains(crossEdFds.getFileList(), "uses_ed_closed.proto", "CLOSED");
-        FileDescriptor crossEdFd = buildFileDescriptor(crossEdFds, "uses_ed_closed.proto");
-        assertReflectionRejected(crossEdFd.findMessageTypeByName("UsesEdClosed"), "CLOSED");
+            package closed.dep;
+            option java_package = "com.omnibuf.editions.closed.dep";
+            option java_multiple_files = true;
+            option features.enum_type = CLOSED;
 
-        // 4. LEGACY_REQUIRED
+            enum ImportedClosed {
+              IMPORTED_NEG = -5;
+              IMPORTED_ZERO = 0;
+              IMPORTED_POS = 7;
+            }
+            """, StandardCharsets.UTF_8);
+
+        // Main Editions 2024 file with local, nested, imported closed enums across singular,
+        // explicit [default], repeated, map values, and oneof
+        Files.writeString(protoDir.resolve("closed_main.proto"), """
+            edition = "2024";
+            package closed.main;
+
+            import "p2_closed.proto";
+            import "ed_closed_dep.proto";
+
+            option java_package = "com.omnibuf.editions.closed.main";
+
+            export enum LocalClosed {
+              option features.enum_type = CLOSED;
+              LOCAL_CLOSED_FIRST = 3;
+              LOCAL_CLOSED_SECOND = 4;
+            }
+
+            export enum LocalMapClosed {
+              option features.enum_type = CLOSED;
+              LOCAL_MAP_CLOSED_ZERO = 0;
+              LOCAL_MAP_CLOSED_ONE = 1;
+            }
+
+            export message ClosedHolder {
+              enum NestedClosed {
+                option features.enum_type = CLOSED;
+                NESTED_CLOSED_ALPHA = 100;
+                NESTED_CLOSED_BETA = 200;
+              }
+
+              LocalClosed local_default_first = 1;
+              LocalClosed local_explicit_def = 2 [default = LOCAL_CLOSED_SECOND];
+              NestedClosed nested_enum = 3;
+              closed.p2.LegacyClosed p2_enum = 4;
+              closed.dep.ImportedClosed imported_neg = 5;
+
+              repeated LocalClosed rep_local = 6;
+              repeated closed.dep.ImportedClosed rep_imported = 7;
+
+              map<string, LocalMapClosed> map_local = 8;
+              map<string, closed.p2.LegacyMapClosed> map_p2 = 9;
+
+              oneof pick {
+                LocalClosed pick_local = 10;
+                NestedClosed pick_nested = 11 [default = NESTED_CLOSED_BETA];
+              }
+            }
+            """, StandardCharsets.UTF_8);
+
+        Path descOut = workDir.resolve("descriptor.pb");
+        Path wrapper = createPluginWrapperScript(workDir);
+        runProcess(
+            List.of(
+                "protoc",
+                "-I" + protoDir,
+                "--include_imports",
+                "--descriptor_set_out=" + descOut,
+                "--java_out=" + javaOutDir,
+                "--plugin=protoc-gen-omnibuf-java=" + wrapper,
+                "--omnibuf-java_out=" + pluginOutDir,
+                "p2_closed.proto",
+                "ed_closed_dep.proto",
+                "closed_main.proto"
+            ),
+            workDir
+        );
+
+        ExtensionRegistry extReg = ExtensionRegistry.newInstance();
+        JavaFeaturesProto.registerAllExtensions(extReg);
+        FileDescriptorSet fds = FileDescriptorSet.parseFrom(Files.readAllBytes(descOut), extReg);
+
+        CodeGeneratorResponse resp = ProtocGenOmniBufJava.generate(
+            CodeGeneratorRequest.newBuilder()
+                .addAllProtoFile(fds.getFileList())
+                .addFileToGenerate("closed_main.proto")
+                .build()
+        );
+        assertFalse(resp.hasError(), () -> "Expected CLOSED enums to succeed: " + resp.getError());
+
+        List<Path> omnibufFiles = new ArrayList<>();
+        try (var stream = Files.walk(pluginOutDir)) {
+            stream.filter(p -> p.toString().endsWith(".java")).forEach(omnibufFiles::add);
+        }
+        List<Path> pbFiles = new ArrayList<>();
+        try (var stream = Files.walk(javaOutDir)) {
+            stream.filter(p -> p.toString().endsWith(".java")).forEach(pbFiles::add);
+        }
+        compileWithJavac(omnibufFiles, classesDir, true);
+        compileWithJavac(pbFiles, classesDir, false);
+
+        FileDescriptor mainFd = buildFileDescriptor(fds, "closed_main.proto");
+        Descriptor holderDesc = mainFd.findMessageTypeByName("ClosedHolder");
+
+        // Verify descriptors mark all closed enum fields as closed
+        assertTrue(holderDesc.findFieldByName("local_default_first").legacyEnumFieldTreatedAsClosed());
+        assertTrue(holderDesc.findFieldByName("nested_enum").legacyEnumFieldTreatedAsClosed());
+        assertTrue(holderDesc.findFieldByName("p2_enum").legacyEnumFieldTreatedAsClosed());
+        assertTrue(holderDesc.findFieldByName("imported_neg").legacyEnumFieldTreatedAsClosed());
+        assertTrue(holderDesc.findFieldByName("rep_local").legacyEnumFieldTreatedAsClosed());
+        assertTrue(holderDesc.findFieldByName("map_local").getMessageType().findFieldByNumber(2).legacyEnumFieldTreatedAsClosed());
+
+        try (URLClassLoader loader = new URLClassLoader(
+                new URL[] {classesDir.toUri().toURL()},
+                EditionsEndToEndTest.class.getClassLoader())) {
+            Class<?> modelCls = loader.loadClass("com.omnibuf.editions.closed.main.OmniBufClosedHolder");
+            Class<?> codecCls = loader.loadClass("com.omnibuf.editions.closed.main.ClosedHolderOmniBuf");
+            Class<?> opaqueCls = loader.loadClass("com.omnibuf.editions.closed.main.OpaqueClosedHolder");
+            Class<?> pbHolderCls = loader.loadClass("com.omnibuf.editions.closed.main.ClosedHolder");
+
+            Method marshalDet = codecCls.getMethod("marshal", modelCls, MarshalOptions.class);
+            Method unmarshalBytes = codecCls.getMethod("unmarshal", byte[].class);
+            Method unmarshalReplace = codecCls.getMethod("unmarshal", byte[].class, modelCls);
+
+            // 1. Absent defaults resolve to first declared enumerator (including non-zero and negative!) or explicit [default]
+            Object emptyModel = modelCls.getConstructor().newInstance();
+            assertFalse((Boolean) modelCls.getMethod("hasLocalDefaultFirst").invoke(emptyModel));
+            assertEquals(3, modelCls.getMethod("getLocalDefaultFirst").invoke(emptyModel));
+            assertFalse((Boolean) modelCls.getMethod("hasLocalExplicitDef").invoke(emptyModel));
+            assertEquals(4, modelCls.getMethod("getLocalExplicitDef").invoke(emptyModel));
+            assertEquals(100, modelCls.getMethod("getNestedEnum").invoke(emptyModel));
+            assertEquals(10, modelCls.getMethod("getP2Enum").invoke(emptyModel));
+            assertEquals(-5, modelCls.getMethod("getImportedNeg").invoke(emptyModel));
+            assertEquals(0, modelCls.getMethod("getPickCase").invoke(emptyModel));
+            assertEquals(3, modelCls.getMethod("getPickLocal").invoke(emptyModel));
+            assertEquals(200, modelCls.getMethod("getPickNested").invoke(emptyModel));
+
+            byte[] emptyT1 = (byte[]) marshalDet.invoke(null, emptyModel, MarshalOptions.DETERMINISTIC);
+            DynamicMessage emptyDyn = DynamicMessage.getDefaultInstance(holderDesc);
+            byte[] emptyT2Dyn = OmniBufProtobuf.marshal(emptyDyn, MarshalOptions.DETERMINISTIC);
+            Message emptyPb = (Message) pbHolderCls.getMethod("getDefaultInstance").invoke(null);
+            byte[] emptyT2Pb = OmniBufProtobuf.marshal(emptyPb, MarshalOptions.DETERMINISTIC);
+            assertArrayEquals(emptyT1, emptyT2Dyn);
+            assertArrayEquals(emptyT1, emptyT2Pb);
+
+            // Opaque unindexed AND indexed reads on absent closed enums
+            Object opEmpty = opaqueCls.getConstructor(byte[].class).newInstance((Object) emptyT1);
+            for (int pass = 0; pass < 3; pass++) {
+                assertFalse((Boolean) opaqueCls.getMethod("hasLocalDefaultFirst").invoke(opEmpty));
+                assertEquals(3, opaqueCls.getMethod("getLocalDefaultFirst").invoke(opEmpty));
+                assertEquals(4, opaqueCls.getMethod("getLocalExplicitDef").invoke(opEmpty));
+                assertEquals(100, opaqueCls.getMethod("getNestedEnum").invoke(opEmpty));
+                assertEquals(10, opaqueCls.getMethod("getP2Enum").invoke(opEmpty));
+                assertEquals(-5, opaqueCls.getMethod("getImportedNeg").invoke(opEmpty));
+                assertEquals(3, opaqueCls.getMethod("getPickLocal").invoke(opEmpty));
+                assertEquals(200, opaqueCls.getMethod("getPickNested").invoke(opEmpty));
+            }
+
+            // 2. Known closed-enum values (including setting explicitly to default first enumerator)
+            Object knownModel = modelCls.getConstructor().newInstance();
+            modelCls.getMethod("setLocalDefaultFirst", int.class).invoke(knownModel, 3); // equal to default!
+            modelCls.getMethod("setLocalExplicitDef", int.class).invoke(knownModel, 4);  // equal to default!
+            modelCls.getMethod("setNestedEnum", int.class).invoke(knownModel, 200);
+            modelCls.getMethod("setP2Enum", int.class).invoke(knownModel, 20);
+            modelCls.getMethod("setImportedNeg", int.class).invoke(knownModel, 0);
+            modelCls.getMethod("setRepLocal", List.class).invoke(knownModel, List.of(3, 4));
+            modelCls.getMethod("setRepImported", List.class).invoke(knownModel, List.of(-5, 0, 7));
+            modelCls.getMethod("setMapLocal", Map.class).invoke(knownModel, Map.of("a", 0, "b", 1));
+            modelCls.getMethod("setMapP2", Map.class).invoke(knownModel, Map.of("x", 0, "y", 1));
+            modelCls.getMethod("setPickLocal", int.class).invoke(knownModel, 3);
+
+            byte[] knownT1 = (byte[]) marshalDet.invoke(null, knownModel, MarshalOptions.DETERMINISTIC);
+            assertFalse(Arrays.equals(emptyT1, knownT1), "present closed enums equal to default must emit on wire");
+
+            // Tier 2 DynamicMessage & GeneratedMessage cross-decode and byte-equivalence
+            DynamicMessage decKnownDyn = OmniBufProtobuf.unmarshal(knownT1, emptyDyn);
+            assertTrue(decKnownDyn.hasField(holderDesc.findFieldByName("local_default_first")));
+            assertEquals(3, ((com.google.protobuf.Descriptors.EnumValueDescriptor)
+                decKnownDyn.getField(holderDesc.findFieldByName("local_default_first"))).getNumber());
+            assertTrue(decKnownDyn.hasField(holderDesc.findFieldByName("imported_neg")));
+            assertEquals(0, ((com.google.protobuf.Descriptors.EnumValueDescriptor)
+                decKnownDyn.getField(holderDesc.findFieldByName("imported_neg"))).getNumber());
+            assertArrayEquals(knownT1, OmniBufProtobuf.marshal(decKnownDyn, MarshalOptions.DETERMINISTIC));
+
+            Message decKnownPb = OmniBufProtobuf.unmarshal(knownT1, emptyPb);
+            assertTrue((Boolean) pbHolderCls.getMethod("hasLocalDefaultFirst").invoke(decKnownPb));
+            assertArrayEquals(knownT1, OmniBufProtobuf.marshal(decKnownPb, MarshalOptions.DETERMINISTIC));
+
+            // Verify WireSint encoding via blind decode (all enum values appear as signed longs)
+            byte[] knownSelfDesc = (byte[]) marshalDet.invoke(null, knownModel, MarshalOptions.SELF_DESCRIBING);
+            Map<String, Object> blind = OmniBufBlind.decodeBlind(knownSelfDesc);
+            assertEquals(3L, blind.get("local_default_first"));
+            assertEquals(List.of(-5L, 0L, 7L), blind.get("rep_imported"));
+
+            // 3. Unknown closed-enum values (positive 999 and negative -999) in singular, repeated, map, oneof
+            Object unknownModel = modelCls.getConstructor().newInstance();
+            modelCls.getMethod("setLocalDefaultFirst", int.class).invoke(unknownModel, 999);
+            modelCls.getMethod("setLocalExplicitDef", int.class).invoke(unknownModel, -999);
+            modelCls.getMethod("setNestedEnum", int.class).invoke(unknownModel, 777);
+            modelCls.getMethod("setP2Enum", int.class).invoke(unknownModel, -42);
+            modelCls.getMethod("setImportedNeg", int.class).invoke(unknownModel, 888);
+            modelCls.getMethod("setRepLocal", List.class).invoke(unknownModel, List.of(3, 999, -77, 4));
+            modelCls.getMethod("setRepImported", List.class).invoke(unknownModel, List.of(-999, -5, 1234, 7));
+            Map<String, Integer> mapLocalWithUnknown = new LinkedHashMap<>();
+            mapLocalWithUnknown.put("good1", 0);
+            mapLocalWithUnknown.put("bad_pos", 999);
+            mapLocalWithUnknown.put("bad_neg", -55);
+            mapLocalWithUnknown.put("good2", 1);
+            modelCls.getMethod("setMapLocal", Map.class).invoke(unknownModel, mapLocalWithUnknown);
+            Map<String, Integer> mapP2WithUnknown = new LinkedHashMap<>();
+            mapP2WithUnknown.put("bad_only", 999);
+            modelCls.getMethod("setMapP2", Map.class).invoke(unknownModel, mapP2WithUnknown);
+            modelCls.getMethod("setPickLocal", int.class).invoke(unknownModel, -123);
+
+            byte[] unknownWire = (byte[]) marshalDet.invoke(null, unknownModel, MarshalOptions.DETERMINISTIC);
+
+            // Tier 1 preserves all unknown numeric values (including negatives) verbatim
+            Object decUnknownT1 = unmarshalBytes.invoke(null, (Object) unknownWire);
+            assertTrue((Boolean) modelCls.getMethod("hasLocalDefaultFirst").invoke(decUnknownT1));
+            assertEquals(999, modelCls.getMethod("getLocalDefaultFirst").invoke(decUnknownT1));
+            assertEquals(-999, modelCls.getMethod("getLocalExplicitDef").invoke(decUnknownT1));
+            assertEquals(777, modelCls.getMethod("getNestedEnum").invoke(decUnknownT1));
+            assertEquals(-42, modelCls.getMethod("getP2Enum").invoke(decUnknownT1));
+            assertEquals(888, modelCls.getMethod("getImportedNeg").invoke(decUnknownT1));
+            assertEquals(List.of(3, 999, -77, 4), modelCls.getMethod("getRepLocal").invoke(decUnknownT1));
+            assertEquals(List.of(-999, -5, 1234, 7), modelCls.getMethod("getRepImported").invoke(decUnknownT1));
+            assertEquals(mapLocalWithUnknown, modelCls.getMethod("getMapLocal").invoke(decUnknownT1));
+            assertEquals(mapP2WithUnknown, modelCls.getMethod("getMapP2").invoke(decUnknownT1));
+            assertEquals(10, modelCls.getMethod("getPickCase").invoke(decUnknownT1));
+            assertEquals(-123, modelCls.getMethod("getPickLocal").invoke(decUnknownT1));
+            assertArrayEquals(unknownWire, (byte[]) marshalDet.invoke(null, decUnknownT1, MarshalOptions.DETERMINISTIC));
+
+            // Tier 1 Opaque also preserves unknown numeric values
+            Object opUnknown = opaqueCls.getConstructor(byte[].class).newInstance((Object) unknownWire);
+            assertEquals(999, opaqueCls.getMethod("getLocalDefaultFirst").invoke(opUnknown));
+            assertEquals(-999, opaqueCls.getMethod("getLocalExplicitDef").invoke(opUnknown));
+            assertEquals(List.of(3, 999, -77, 4), opaqueCls.getMethod("getRepLocal").invoke(opUnknown));
+            assertEquals(mapLocalWithUnknown, opaqueCls.getMethod("getMapLocal").invoke(opUnknown));
+
+            // Tier 2 (DynamicMessage AND GeneratedMessage): skips unknown closed-enum values cleanly!
+            DynamicMessage decUnknownDyn = OmniBufProtobuf.unmarshal(unknownWire, emptyDyn);
+            assertFalse(decUnknownDyn.hasField(holderDesc.findFieldByName("local_default_first")));
+            assertEquals(3, ((com.google.protobuf.Descriptors.EnumValueDescriptor)
+                decUnknownDyn.getField(holderDesc.findFieldByName("local_default_first"))).getNumber());
+            assertFalse(decUnknownDyn.hasField(holderDesc.findFieldByName("local_explicit_def")));
+            assertEquals(4, ((com.google.protobuf.Descriptors.EnumValueDescriptor)
+                decUnknownDyn.getField(holderDesc.findFieldByName("local_explicit_def"))).getNumber());
+            assertFalse(decUnknownDyn.hasField(holderDesc.findFieldByName("nested_enum")));
+            assertEquals(100, ((com.google.protobuf.Descriptors.EnumValueDescriptor)
+                decUnknownDyn.getField(holderDesc.findFieldByName("nested_enum"))).getNumber());
+            assertFalse(decUnknownDyn.hasField(holderDesc.findFieldByName("p2_enum")));
+            assertEquals(10, ((com.google.protobuf.Descriptors.EnumValueDescriptor)
+                decUnknownDyn.getField(holderDesc.findFieldByName("p2_enum"))).getNumber());
+            assertFalse(decUnknownDyn.hasField(holderDesc.findFieldByName("imported_neg")));
+            assertEquals(-5, ((com.google.protobuf.Descriptors.EnumValueDescriptor)
+                decUnknownDyn.getField(holderDesc.findFieldByName("imported_neg"))).getNumber());
+            assertFalse(decUnknownDyn.hasField(holderDesc.findFieldByName("pick_local")));
+
+            List<?> dynRepLocal = (List<?>) decUnknownDyn.getField(holderDesc.findFieldByName("rep_local"));
+            assertEquals(2, dynRepLocal.size());
+            assertEquals(3, ((com.google.protobuf.Descriptors.EnumValueDescriptor) dynRepLocal.get(0)).getNumber());
+            assertEquals(4, ((com.google.protobuf.Descriptors.EnumValueDescriptor) dynRepLocal.get(1)).getNumber());
+
+            List<?> dynRepImp = (List<?>) decUnknownDyn.getField(holderDesc.findFieldByName("rep_imported"));
+            assertEquals(2, dynRepImp.size());
+            assertEquals(-5, ((com.google.protobuf.Descriptors.EnumValueDescriptor) dynRepImp.get(0)).getNumber());
+            assertEquals(7, ((com.google.protobuf.Descriptors.EnumValueDescriptor) dynRepImp.get(1)).getNumber());
+
+            List<?> dynMapLocal = (List<?>) decUnknownDyn.getField(holderDesc.findFieldByName("map_local"));
+            assertEquals(2, dynMapLocal.size());
+            List<?> dynMapP2 = (List<?>) decUnknownDyn.getField(holderDesc.findFieldByName("map_p2"));
+            assertEquals(0, dynMapP2.size());
+
+            // GeneratedMessage skips unknown closed-enum values cleanly without NPE or error
+            Message decUnknownPb = OmniBufProtobuf.unmarshal(unknownWire, emptyPb);
+            assertFalse((Boolean) pbHolderCls.getMethod("hasLocalDefaultFirst").invoke(decUnknownPb));
+            assertFalse((Boolean) pbHolderCls.getMethod("hasLocalExplicitDef").invoke(decUnknownPb));
+            assertFalse((Boolean) pbHolderCls.getMethod("hasNestedEnum").invoke(decUnknownPb));
+            assertFalse((Boolean) pbHolderCls.getMethod("hasP2Enum").invoke(decUnknownPb));
+            assertFalse((Boolean) pbHolderCls.getMethod("hasImportedNeg").invoke(decUnknownPb));
+            assertEquals(2, ((List<?>) pbHolderCls.getMethod("getRepLocalList").invoke(decUnknownPb)).size());
+            assertEquals(2, ((List<?>) pbHolderCls.getMethod("getRepImportedList").invoke(decUnknownPb)).size());
+            assertEquals(2, ((Map<?, ?>) pbHolderCls.getMethod("getMapLocalMap").invoke(decUnknownPb)).size());
+            assertEquals(0, ((Map<?, ?>) pbHolderCls.getMethod("getMapP2Map").invoke(decUnknownPb)).size());
+
+            // 4. Replace mode resets populated model back to non-zero closed-enum defaults
+            unmarshalReplace.invoke(null, emptyT1, decUnknownT1);
+            assertFalse((Boolean) modelCls.getMethod("hasLocalDefaultFirst").invoke(decUnknownT1));
+            assertEquals(3, modelCls.getMethod("getLocalDefaultFirst").invoke(decUnknownT1));
+            assertEquals(4, modelCls.getMethod("getLocalExplicitDef").invoke(decUnknownT1));
+            assertEquals(100, modelCls.getMethod("getNestedEnum").invoke(decUnknownT1));
+            assertEquals(10, modelCls.getMethod("getP2Enum").invoke(decUnknownT1));
+            assertEquals(-5, modelCls.getMethod("getImportedNeg").invoke(decUnknownT1));
+            assertEquals(0, modelCls.getMethod("getPickCase").invoke(decUnknownT1));
+        }
+    }
+
+    @Test
+    void editionsNonZeroDefaultsAllTypesIncludingNegZeroSpecialFloatsEscapesAndReplaceMode(
+            @TempDir Path tempDir) throws Exception {
+        String defaultsProto = """
+            edition = "2023";
+            package omnibuf.defaults;
+
+            option java_package = "com.omnibuf.editions.defaults";
+            option java_multiple_files = true;
+
+            enum OpenKind {
+              OPEN_KIND_UNSPECIFIED = 0;
+              OPEN_KIND_ALPHA = 1;
+              OPEN_KIND_BETA = 2;
+            }
+
+            enum ClosedKind {
+              option features.enum_type = CLOSED;
+              CLOSED_KIND_FIRST = 11;
+              CLOSED_KIND_SECOND = 22;
+            }
+
+            message AllDefaults {
+              bool d_bool = 1 [default = true];
+              int32 d_i32 = 2 [default = -42];
+              sint32 d_s32 = 3 [default = -2147483648];
+              sfixed32 d_sf32 = 4 [default = -7];
+              uint32 d_u32 = 5 [default = 4294967295];
+              fixed32 d_f32 = 6 [default = 3000000000];
+              int64 d_i64 = 7 [default = -9223372036854775808];
+              sint64 d_s64 = 8 [default = 1234567890123];
+              sfixed64 d_sf64 = 9 [default = -99];
+              uint64 d_u64 = 10 [default = 18446744073709551615];
+              fixed64 d_f64 = 11 [default = 9876543210];
+
+              float d_flt = 12 [default = 3.25];
+              float d_flt_neg0 = 13 [default = -0.0];
+              float d_flt_inf = 14 [default = inf];
+              float d_flt_ninf = 15 [default = -inf];
+              float d_flt_nan = 16 [default = nan];
+
+              double d_dbl = 17 [default = -6.5];
+              double d_dbl_neg0 = 18 [default = -0.0];
+              double d_dbl_inf = 19 [default = inf];
+              double d_dbl_ninf = 20 [default = -inf];
+              double d_dbl_nan = 21 [default = nan];
+
+              string d_str = 22 [default = "hello\\nworld\\t\\"q\\"\\\\\\u00e9\\U0001F600"];
+              bytes d_bytes = 23 [default = "\\000\\001\\377\\xfe\\n\\t\\"\\\\abc"];
+
+              OpenKind d_open_enum = 24 [default = OPEN_KIND_BETA];
+              ClosedKind d_closed_first = 25;
+              ClosedKind d_closed_explicit = 26 [default = CLOSED_KIND_SECOND];
+
+              oneof opt_choice {
+                int32 o_i32 = 30 [default = 77];
+                double o_neg0 = 31 [default = -0.0];
+                string o_str = 32 [default = "oneof\\ndef"];
+                bytes o_bytes = 33 [default = "\\000\\377"];
+                ClosedKind o_closed = 34;
+              }
+            }
+            """;
+
+        CompiledProtoBundle bundle = compileProtoEndToEnd(tempDir, "defaults.proto", defaultsProto, true);
+        Descriptor desc = bundle.fileDescriptor.findMessageTypeByName("AllDefaults");
+
+        String expectedStr = "hello\nworld\t\"q\"\\\u00e9\uD83D\uDE00";
+        byte[] expectedBytes = new byte[] {0x00, 0x01, (byte) 0xFF, (byte) 0xFE, '\n', '\t', '"', '\\', 'a', 'b', 'c'};
+        byte[] expectedOneofBytes = new byte[] {0x00, (byte) 0xFF};
+
+        try (URLClassLoader loader = bundle.newClassLoader()) {
+            Class<?> modelCls = loader.loadClass("com.omnibuf.editions.defaults.OmniBufAllDefaults");
+            Class<?> codecCls = loader.loadClass("com.omnibuf.editions.defaults.AllDefaultsOmniBuf");
+            Class<?> opaqueCls = loader.loadClass("com.omnibuf.editions.defaults.OpaqueAllDefaults");
+            Class<?> pbCls = loader.loadClass("com.omnibuf.editions.defaults.AllDefaults");
+
+            Method marshalDet = codecCls.getMethod("marshal", modelCls, MarshalOptions.class);
+            Method unmarshalBytes = codecCls.getMethod("unmarshal", byte[].class);
+            Method unmarshalReplace = codecCls.getMethod("unmarshal", byte[].class, modelCls);
+
+            // 1. Fresh Tier 1 model resolves every absent field to its declared default
+            Object emptyModel = modelCls.getConstructor().newInstance();
+            assertEquals(true, modelCls.getMethod("getDBool").invoke(emptyModel));
+            assertEquals(-42, modelCls.getMethod("getDI32").invoke(emptyModel));
+            assertEquals(Integer.MIN_VALUE, modelCls.getMethod("getDS32").invoke(emptyModel));
+            assertEquals(-7, modelCls.getMethod("getDSf32").invoke(emptyModel));
+            assertEquals(-1, modelCls.getMethod("getDU32").invoke(emptyModel));
+            assertEquals((int) 3_000_000_000L, modelCls.getMethod("getDF32").invoke(emptyModel));
+            assertEquals(Long.MIN_VALUE, modelCls.getMethod("getDI64").invoke(emptyModel));
+            assertEquals(1234567890123L, modelCls.getMethod("getDS64").invoke(emptyModel));
+            assertEquals(-99L, modelCls.getMethod("getDSf64").invoke(emptyModel));
+            assertEquals(-1L, modelCls.getMethod("getDU64").invoke(emptyModel));
+            assertEquals(9876543210L, modelCls.getMethod("getDF64").invoke(emptyModel));
+
+            assertEquals(3.25f, (Float) modelCls.getMethod("getDFlt").invoke(emptyModel));
+            assertEquals(
+                Float.floatToRawIntBits(-0.0f),
+                Float.floatToRawIntBits((Float) modelCls.getMethod("getDFltNeg0").invoke(emptyModel))
+            );
+            assertEquals(Float.POSITIVE_INFINITY, (Float) modelCls.getMethod("getDFltInf").invoke(emptyModel));
+            assertEquals(Float.NEGATIVE_INFINITY, (Float) modelCls.getMethod("getDFltNinf").invoke(emptyModel));
+            assertTrue(Float.isNaN((Float) modelCls.getMethod("getDFltNan").invoke(emptyModel)));
+
+            assertEquals(-6.5d, (Double) modelCls.getMethod("getDDbl").invoke(emptyModel));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) modelCls.getMethod("getDDblNeg0").invoke(emptyModel))
+            );
+            assertEquals(Double.POSITIVE_INFINITY, (Double) modelCls.getMethod("getDDblInf").invoke(emptyModel));
+            assertEquals(Double.NEGATIVE_INFINITY, (Double) modelCls.getMethod("getDDblNinf").invoke(emptyModel));
+            assertTrue(Double.isNaN((Double) modelCls.getMethod("getDDblNan").invoke(emptyModel)));
+
+            assertEquals(expectedStr, modelCls.getMethod("getDStr").invoke(emptyModel));
+            byte[] defaultBytesCopy = (byte[]) modelCls.getMethod("getDBytes").invoke(emptyModel);
+            assertArrayEquals(expectedBytes, defaultBytesCopy);
+            // Mutating defaultBytesCopy must NOT corrupt a second new instance
+            defaultBytesCopy[0] = 0x55;
+            Object freshModel = modelCls.getConstructor().newInstance();
+            assertArrayEquals(expectedBytes, (byte[]) modelCls.getMethod("getDBytes").invoke(freshModel));
+
+            assertEquals(2, modelCls.getMethod("getDOpenEnum").invoke(emptyModel));
+            assertEquals(11, modelCls.getMethod("getDClosedFirst").invoke(emptyModel));
+            assertEquals(22, modelCls.getMethod("getDClosedExplicit").invoke(emptyModel));
+
+            assertEquals(77, modelCls.getMethod("getOI32").invoke(emptyModel));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) modelCls.getMethod("getONeg0").invoke(emptyModel))
+            );
+            assertEquals("oneof\ndef", modelCls.getMethod("getOStr").invoke(emptyModel));
+            assertArrayEquals(expectedOneofBytes, (byte[]) modelCls.getMethod("getOBytes").invoke(emptyModel));
+            assertEquals(11, modelCls.getMethod("getOClosed").invoke(emptyModel));
+
+            // Absent fields omit on wire: Tier 1 == Tier 2 DynamicMessage == Tier 2 GeneratedMessage (empty bytes)
+            byte[] emptyT1 = (byte[]) marshalDet.invoke(null, freshModel, MarshalOptions.DETERMINISTIC);
+            assertEquals(0, emptyT1.length);
+            DynamicMessage emptyDyn = DynamicMessage.getDefaultInstance(desc);
+            Message emptyPb = (Message) pbCls.getMethod("getDefaultInstance").invoke(null);
+            assertArrayEquals(emptyT1, OmniBufProtobuf.marshal(emptyDyn, MarshalOptions.DETERMINISTIC));
+            assertArrayEquals(emptyT1, OmniBufProtobuf.marshal(emptyPb, MarshalOptions.DETERMINISTIC));
+
+            // Verify Tier 2 DynamicMessage & GeneratedMessage absent defaults match Tier 1
+            DynamicMessage decEmptyDyn = OmniBufProtobuf.unmarshal(emptyT1, emptyDyn);
+            assertEquals(true, decEmptyDyn.getField(desc.findFieldByName("d_bool")));
+            assertEquals(-42, decEmptyDyn.getField(desc.findFieldByName("d_i32")));
+            assertEquals(
+                Float.floatToRawIntBits(-0.0f),
+                Float.floatToRawIntBits((Float) decEmptyDyn.getField(desc.findFieldByName("d_flt_neg0")))
+            );
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) decEmptyDyn.getField(desc.findFieldByName("d_dbl_neg0")))
+            );
+            assertEquals(expectedStr, decEmptyDyn.getField(desc.findFieldByName("d_str")));
+            assertArrayEquals(expectedBytes, ((ByteString) decEmptyDyn.getField(desc.findFieldByName("d_bytes"))).toByteArray());
+
+            Message decEmptyPb = OmniBufProtobuf.unmarshal(emptyT1, emptyPb);
+            assertEquals(true, pbCls.getMethod("getDBool").invoke(decEmptyPb));
+            assertEquals(expectedStr, pbCls.getMethod("getDStr").invoke(decEmptyPb));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) pbCls.getMethod("getDDblNeg0").invoke(decEmptyPb))
+            );
+
+            // 2. Opaque view (unindexed AND indexed passes) resolves every absent field to declared default
+            Object opEmpty = opaqueCls.getConstructor(byte[].class).newInstance((Object) emptyT1);
+            for (int pass = 0; pass < 3; pass++) {
+                assertFalse((Boolean) opaqueCls.getMethod("hasDBool").invoke(opEmpty));
+                assertEquals(true, opaqueCls.getMethod("getDBool").invoke(opEmpty));
+                assertEquals(-42, opaqueCls.getMethod("getDI32").invoke(opEmpty));
+                assertEquals(Integer.MIN_VALUE, opaqueCls.getMethod("getDS32").invoke(opEmpty));
+                assertEquals(-7, opaqueCls.getMethod("getDSf32").invoke(opEmpty));
+                assertEquals(-1, opaqueCls.getMethod("getDU32").invoke(opEmpty));
+                assertEquals((int) 3_000_000_000L, opaqueCls.getMethod("getDF32").invoke(opEmpty));
+                assertEquals(Long.MIN_VALUE, opaqueCls.getMethod("getDI64").invoke(opEmpty));
+                assertEquals(1234567890123L, opaqueCls.getMethod("getDS64").invoke(opEmpty));
+                assertEquals(-99L, opaqueCls.getMethod("getDSf64").invoke(opEmpty));
+                assertEquals(-1L, opaqueCls.getMethod("getDU64").invoke(opEmpty));
+                assertEquals(9876543210L, opaqueCls.getMethod("getDF64").invoke(opEmpty));
+                assertEquals(3.25f, (Float) opaqueCls.getMethod("getDFlt").invoke(opEmpty));
+                assertEquals(
+                    Float.floatToRawIntBits(-0.0f),
+                    Float.floatToRawIntBits((Float) opaqueCls.getMethod("getDFltNeg0").invoke(opEmpty))
+                );
+                assertEquals(Float.POSITIVE_INFINITY, (Float) opaqueCls.getMethod("getDFltInf").invoke(opEmpty));
+                assertEquals(Float.NEGATIVE_INFINITY, (Float) opaqueCls.getMethod("getDFltNinf").invoke(opEmpty));
+                assertTrue(Float.isNaN((Float) opaqueCls.getMethod("getDFltNan").invoke(opEmpty)));
+                assertEquals(-6.5d, (Double) opaqueCls.getMethod("getDDbl").invoke(opEmpty));
+                assertEquals(
+                    Double.doubleToRawLongBits(-0.0d),
+                    Double.doubleToRawLongBits((Double) opaqueCls.getMethod("getDDblNeg0").invoke(opEmpty))
+                );
+                assertEquals(Double.POSITIVE_INFINITY, (Double) opaqueCls.getMethod("getDDblInf").invoke(opEmpty));
+                assertEquals(Double.NEGATIVE_INFINITY, (Double) opaqueCls.getMethod("getDDblNinf").invoke(opEmpty));
+                assertTrue(Double.isNaN((Double) opaqueCls.getMethod("getDDblNan").invoke(opEmpty)));
+                assertEquals(expectedStr, opaqueCls.getMethod("getDStr").invoke(opEmpty));
+                byte[] opDefBytes = (byte[]) opaqueCls.getMethod("getDBytes").invoke(opEmpty);
+                assertArrayEquals(expectedBytes, opDefBytes);
+                opDefBytes[0] = 0x77; // mutating returned copy must not corrupt subsequent reads
+                Object view = opaqueCls.getMethod("getDBytesView").invoke(opEmpty);
+                assertArrayEquals(expectedBytes, (byte[]) view.getClass().getMethod("toByteArray").invoke(view));
+                assertEquals(2, opaqueCls.getMethod("getDOpenEnum").invoke(opEmpty));
+                assertEquals(11, opaqueCls.getMethod("getDClosedFirst").invoke(opEmpty));
+                assertEquals(22, opaqueCls.getMethod("getDClosedExplicit").invoke(opEmpty));
+                assertEquals(77, opaqueCls.getMethod("getOI32").invoke(opEmpty));
+                assertEquals(
+                    Double.doubleToRawLongBits(-0.0d),
+                    Double.doubleToRawLongBits((Double) opaqueCls.getMethod("getONeg0").invoke(opEmpty))
+                );
+                assertEquals("oneof\ndef", opaqueCls.getMethod("getOStr").invoke(opEmpty));
+                assertArrayEquals(expectedOneofBytes, (byte[]) opaqueCls.getMethod("getOBytes").invoke(opEmpty));
+                Object oView = opaqueCls.getMethod("getOBytesView").invoke(opEmpty);
+                assertArrayEquals(expectedOneofBytes, (byte[]) oView.getClass().getMethod("toByteArray").invoke(oView));
+                assertEquals(11, opaqueCls.getMethod("getOClosed").invoke(opEmpty));
+            }
+
+            // 3. Explicitly setting fields EQUAL to their non-zero default emits them on wire
+            Object eqDefault = modelCls.getConstructor().newInstance();
+            modelCls.getMethod("setDBool", boolean.class).invoke(eqDefault, true);
+            modelCls.getMethod("setDI32", int.class).invoke(eqDefault, -42);
+            modelCls.getMethod("setDFltNeg0", float.class).invoke(eqDefault, -0.0f);
+            modelCls.getMethod("setDDblNeg0", double.class).invoke(eqDefault, -0.0d);
+            modelCls.getMethod("setDStr", String.class).invoke(eqDefault, expectedStr);
+            modelCls.getMethod("setDBytes", byte[].class).invoke(eqDefault, expectedBytes.clone());
+            modelCls.getMethod("setDOpenEnum", int.class).invoke(eqDefault, 2);
+            modelCls.getMethod("setDClosedFirst", int.class).invoke(eqDefault, 11);
+            modelCls.getMethod("setONeg0", double.class).invoke(eqDefault, -0.0d);
+
+            byte[] eqDefT1 = (byte[]) marshalDet.invoke(null, eqDefault, MarshalOptions.DETERMINISTIC);
+            assertTrue(eqDefT1.length > 0, "present fields equal to default must emit on wire");
+
+            DynamicMessage eqDefDyn = OmniBufProtobuf.unmarshal(eqDefT1, emptyDyn);
+            assertTrue(eqDefDyn.hasField(desc.findFieldByName("d_bool")));
+            assertTrue(eqDefDyn.hasField(desc.findFieldByName("d_i32")));
+            assertTrue(eqDefDyn.hasField(desc.findFieldByName("d_flt_neg0")));
+            assertTrue(eqDefDyn.hasField(desc.findFieldByName("d_dbl_neg0")));
+            assertTrue(eqDefDyn.hasField(desc.findFieldByName("d_str")));
+            assertTrue(eqDefDyn.hasField(desc.findFieldByName("d_bytes")));
+            assertTrue(eqDefDyn.hasField(desc.findFieldByName("d_open_enum")));
+            assertTrue(eqDefDyn.hasField(desc.findFieldByName("d_closed_first")));
+            assertTrue(eqDefDyn.hasField(desc.findFieldByName("o_neg0")));
+            assertArrayEquals(eqDefT1, OmniBufProtobuf.marshal(eqDefDyn, MarshalOptions.DETERMINISTIC));
+
+            Message eqDefPb = OmniBufProtobuf.unmarshal(eqDefT1, emptyPb);
+            assertTrue((Boolean) pbCls.getMethod("hasDBool").invoke(eqDefPb));
+            assertTrue((Boolean) pbCls.getMethod("hasDDblNeg0").invoke(eqDefPb));
+            assertArrayEquals(eqDefT1, OmniBufProtobuf.marshal(eqDefPb, MarshalOptions.DETERMINISTIC));
+
+            // 4. Explicitly setting fields to 0 / +0.0 / false / "" / byte[0] overrides non-zero defaults
+            Object explicitZero = modelCls.getConstructor().newInstance();
+            modelCls.getMethod("setDBool", boolean.class).invoke(explicitZero, false);
+            modelCls.getMethod("setDI32", int.class).invoke(explicitZero, 0);
+            modelCls.getMethod("setDFltNeg0", float.class).invoke(explicitZero, 0.0f);
+            modelCls.getMethod("setDDblNeg0", double.class).invoke(explicitZero, 0.0d);
+            modelCls.getMethod("setDStr", String.class).invoke(explicitZero, "");
+            modelCls.getMethod("setDBytes", byte[].class).invoke(explicitZero, new byte[0]);
+            modelCls.getMethod("setDOpenEnum", int.class).invoke(explicitZero, 0);
+            modelCls.getMethod("setONeg0", double.class).invoke(explicitZero, 0.0d);
+
+            byte[] zeroT1 = (byte[]) marshalDet.invoke(null, explicitZero, MarshalOptions.DETERMINISTIC);
+            assertFalse(Arrays.equals(eqDefT1, zeroT1));
+
+            Object decZeroT1 = unmarshalBytes.invoke(null, (Object) zeroT1);
+            assertTrue((Boolean) modelCls.getMethod("hasDBool").invoke(decZeroT1));
+            assertEquals(false, modelCls.getMethod("getDBool").invoke(decZeroT1));
+            assertTrue((Boolean) modelCls.getMethod("hasDI32").invoke(decZeroT1));
+            assertEquals(0, modelCls.getMethod("getDI32").invoke(decZeroT1));
+            assertEquals(0, Float.floatToRawIntBits((Float) modelCls.getMethod("getDFltNeg0").invoke(decZeroT1)));
+            assertEquals(0L, Double.doubleToRawLongBits((Double) modelCls.getMethod("getDDblNeg0").invoke(decZeroT1)));
+            assertEquals("", modelCls.getMethod("getDStr").invoke(decZeroT1));
+            assertArrayEquals(new byte[0], (byte[]) modelCls.getMethod("getDBytes").invoke(decZeroT1));
+            assertEquals(0, modelCls.getMethod("getDOpenEnum").invoke(decZeroT1));
+            assertEquals(31, modelCls.getMethod("getOptChoiceCase").invoke(decZeroT1));
+            assertEquals(0L, Double.doubleToRawLongBits((Double) modelCls.getMethod("getONeg0").invoke(decZeroT1)));
+
+            // Opaque reads explicit 0 / +0.0 / false / "" / empty bytes (unindexed AND indexed!)
+            Object opZero = opaqueCls.getConstructor(byte[].class).newInstance((Object) zeroT1);
+            for (int pass = 0; pass < 3; pass++) {
+                assertTrue((Boolean) opaqueCls.getMethod("hasDBool").invoke(opZero));
+                assertEquals(false, opaqueCls.getMethod("getDBool").invoke(opZero));
+                assertEquals(0, opaqueCls.getMethod("getDI32").invoke(opZero));
+                assertEquals(0, Float.floatToRawIntBits((Float) opaqueCls.getMethod("getDFltNeg0").invoke(opZero)));
+                assertEquals(0L, Double.doubleToRawLongBits((Double) opaqueCls.getMethod("getDDblNeg0").invoke(opZero)));
+                assertEquals("", opaqueCls.getMethod("getDStr").invoke(opZero));
+                assertArrayEquals(new byte[0], (byte[]) opaqueCls.getMethod("getDBytes").invoke(opZero));
+                assertEquals(0, opaqueCls.getMethod("getDOpenEnum").invoke(opZero));
+                assertEquals(0L, Double.doubleToRawLongBits((Double) opaqueCls.getMethod("getONeg0").invoke(opZero)));
+            }
+
+            // Opaque clear restores non-zero defaults & omits on splice
+            opaqueCls.getMethod("clearDBool").invoke(opZero);
+            opaqueCls.getMethod("clearDDblNeg0").invoke(opZero);
+            opaqueCls.getMethod("clearDBytes").invoke(opZero);
+            opaqueCls.getMethod("clearOptChoice").invoke(opZero);
+            assertFalse((Boolean) opaqueCls.getMethod("hasDBool").invoke(opZero));
+            assertEquals(true, opaqueCls.getMethod("getDBool").invoke(opZero));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) opaqueCls.getMethod("getDDblNeg0").invoke(opZero))
+            );
+            byte[] clearedBytes = (byte[]) opaqueCls.getMethod("getDBytes").invoke(opZero);
+            assertArrayEquals(expectedBytes, clearedBytes);
+            clearedBytes[0] = 0x33;
+            assertArrayEquals(expectedBytes, (byte[]) opaqueCls.getMethod("getDBytes").invoke(opZero));
+            assertEquals(0, opaqueCls.getMethod("getOptChoiceCase").invoke(opZero));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) opaqueCls.getMethod("getONeg0").invoke(opZero))
+            );
+
+            byte[] spliced = (byte[]) opaqueCls.getMethod("marshalValidated").invoke(opZero);
+            Object decSpliced = unmarshalBytes.invoke(null, (Object) spliced);
+            assertFalse((Boolean) modelCls.getMethod("hasDBool").invoke(decSpliced));
+            assertEquals(true, modelCls.getMethod("getDBool").invoke(decSpliced));
+            assertFalse((Boolean) modelCls.getMethod("hasDDblNeg0").invoke(decSpliced));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) modelCls.getMethod("getDDblNeg0").invoke(decSpliced))
+            );
+            assertFalse((Boolean) modelCls.getMethod("hasDBytes").invoke(decSpliced));
+            assertArrayEquals(expectedBytes, (byte[]) modelCls.getMethod("getDBytes").invoke(decSpliced));
+            assertTrue((Boolean) modelCls.getMethod("hasDI32").invoke(decSpliced));
+            assertEquals(0, modelCls.getMethod("getDI32").invoke(decSpliced));
+
+            // 5. Tier 2 DynamicMessage & GeneratedMessage preserve explicit 0 / +0.0 & byte equivalence
+            DynamicMessage decZeroDyn = OmniBufProtobuf.unmarshal(zeroT1, emptyDyn);
+            assertTrue(decZeroDyn.hasField(desc.findFieldByName("d_bool")));
+            assertEquals(false, decZeroDyn.getField(desc.findFieldByName("d_bool")));
+            assertEquals(0L, Double.doubleToRawLongBits((Double) decZeroDyn.getField(desc.findFieldByName("d_dbl_neg0"))));
+            assertArrayEquals(zeroT1, OmniBufProtobuf.marshal(decZeroDyn, MarshalOptions.DETERMINISTIC));
+
+            // 6. Replace-mode unmarshal resets absent fields back to their declared non-zero defaults
+            unmarshalReplace.invoke(null, emptyT1, decZeroT1);
+            assertFalse((Boolean) modelCls.getMethod("hasDBool").invoke(decZeroT1));
+            assertEquals(true, modelCls.getMethod("getDBool").invoke(decZeroT1));
+            assertFalse((Boolean) modelCls.getMethod("hasDI32").invoke(decZeroT1));
+            assertEquals(-42, modelCls.getMethod("getDI32").invoke(decZeroT1));
+            assertEquals(
+                Float.floatToRawIntBits(-0.0f),
+                Float.floatToRawIntBits((Float) modelCls.getMethod("getDFltNeg0").invoke(decZeroT1))
+            );
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) modelCls.getMethod("getDDblNeg0").invoke(decZeroT1))
+            );
+            assertEquals(expectedStr, modelCls.getMethod("getDStr").invoke(decZeroT1));
+            assertArrayEquals(expectedBytes, (byte[]) modelCls.getMethod("getDBytes").invoke(decZeroT1));
+            assertEquals(2, modelCls.getMethod("getDOpenEnum").invoke(decZeroT1));
+            assertEquals(11, modelCls.getMethod("getDClosedFirst").invoke(decZeroT1));
+            assertEquals(0, modelCls.getMethod("getOptChoiceCase").invoke(decZeroT1));
+
+            // Tier 2 replace-mode unmarshal into a populated builder resets absent fields to defaults
+            Message.Builder populatedBuilder = decZeroDyn.toBuilder();
+            OmniBufProtobuf.unmarshal(emptyT1, populatedBuilder);
+            Message afterT2Replace = populatedBuilder.build();
+            assertFalse(afterT2Replace.hasField(desc.findFieldByName("d_bool")));
+            assertEquals(true, afterT2Replace.getField(desc.findFieldByName("d_bool")));
+            assertFalse(afterT2Replace.hasField(desc.findFieldByName("d_dbl_neg0")));
+            assertEquals(
+                Double.doubleToRawLongBits(-0.0d),
+                Double.doubleToRawLongBits((Double) afterT2Replace.getField(desc.findFieldByName("d_dbl_neg0")))
+            );
+        }
+    }
+
+    @Test
+    void negativeTestsLegacyRequiredUtf8NoneAndExtensions(
+            @TempDir Path tempDir) throws Exception {
+        // 1. LEGACY_REQUIRED
         String legacyReqProto = """
             edition = "2023";
             package bad.req;
@@ -1076,7 +1696,7 @@ class EditionsEndToEndTest {
             """;
         assertBothRejected(tempDir.resolve("req"), "legacy_req.proto", legacyReqProto, "HasLegacyReq", "LEGACY_REQUIRED");
 
-        // 5. UTF-8 NONE: singular string, repeated string, map<string, int32>, map<int32, string>
+        // 2. UTF-8 NONE: singular string, repeated string, map<string, int32>, map<int32, string>
         String utf8SingularProto = """
             edition = "2023";
             package bad.utf8a;
@@ -1143,48 +1763,7 @@ class EditionsEndToEndTest {
         assertEquals("valid", OmniBufProtobuf.unmarshal(okBytes, okMsg.getDefaultInstanceForType())
             .getField(uOkFd.findMessageTypeByName("VerifiedOnly").findFieldByName("s")));
 
-        // 6. Custom non-zero defaults (int, string, bool, enum, -0.0)
-        String nonZeroIntDefault = """
-            edition = "2023";
-            package bad.def1;
-            message BadDefInt {
-              int32 retries = 1 [default = 3];
-            }
-            """;
-        assertBothRejected(tempDir.resolve("d1"), "d1.proto", nonZeroIntDefault, "BadDefInt", "default");
-
-        String nonZeroStrDefault = """
-            edition = "2024";
-            package bad.def2;
-            message BadDefStr {
-              string name = 1 [default = "nonempty"];
-            }
-            """;
-        assertBothRejected(tempDir.resolve("d2"), "d2.proto", nonZeroStrDefault, "BadDefStr", "default");
-
-        String nonZeroEnumDefault = """
-            edition = "2026";
-            package bad.def3;
-            enum Kind {
-              KIND_UNSPECIFIED = 0;
-              KIND_SPECIAL = 1;
-            }
-            message BadDefEnum {
-              Kind kind = 1 [default = KIND_SPECIAL];
-            }
-            """;
-        assertBothRejected(tempDir.resolve("d3"), "d3.proto", nonZeroEnumDefault, "BadDefEnum", "default");
-
-        String negZeroFloatDefault = """
-            edition = "2023";
-            package bad.def4;
-            message BadDefNegZero {
-              double val = 1 [default = -0.0];
-            }
-            """;
-        assertBothRejected(tempDir.resolve("d4"), "d4.proto", negZeroFloatDefault, "BadDefNegZero", "default");
-
-        // 7. Message extension range and file-level non-option extension in Editions
+        // 3. Message extension range and file-level non-option extension in Editions
         String extRangeProto = """
             edition = "2023";
             package bad.ext1;
@@ -1211,7 +1790,7 @@ class EditionsEndToEndTest {
             """;
         assertBothRejected(tempDir.resolve("e2"), "e2.proto", nonOptExtProto, "Wrapper", "extension");
 
-        // 8. Nested invalid sub-message caught recursively by BOTH marshal & unmarshal and plugin!
+        // 4. Nested invalid sub-message caught recursively by BOTH marshal & unmarshal and plugin!
         String nestedBadProto = """
             edition = "2023";
             package bad.nested;

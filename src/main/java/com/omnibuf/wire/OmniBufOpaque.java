@@ -450,9 +450,14 @@ public final class OmniBufOpaque {
     // ========================================================================
 
     public static long readUint64(byte[] packet, int offset, int length, int fieldNum) {
+        return readUint64(packet, offset, length, fieldNum, 0L);
+    }
+
+    public static long readUint64(
+            byte[] packet, int offset, int length, int fieldNum, long defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_UINT);
         if (packed < 0L) {
-            return 0L;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valEnd = valStart + (((int) packed) >>> 4);
@@ -460,13 +465,29 @@ public final class OmniBufOpaque {
     }
 
     public static int readUint32(byte[] packet, int offset, int length, int fieldNum) {
-        return (int) readUint64(packet, offset, length, fieldNum);
+        return readUint32(packet, offset, length, fieldNum, 0);
+    }
+
+    public static int readUint32(
+            byte[] packet, int offset, int length, int fieldNum, int defaultValue) {
+        long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_UINT);
+        if (packed < 0L) {
+            return defaultValue;
+        }
+        int valStart = (int) (packed >>> 32);
+        int valEnd = valStart + (((int) packed) >>> 4);
+        return (int) PrefixVarint.decodeValueOrZero(packet, valStart, valEnd);
     }
 
     public static long readSint64(byte[] packet, int offset, int length, int fieldNum) {
+        return readSint64(packet, offset, length, fieldNum, 0L);
+    }
+
+    public static long readSint64(
+            byte[] packet, int offset, int length, int fieldNum, long defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_SINT);
         if (packed < 0L) {
-            return 0L;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valEnd = valStart + (((int) packed) >>> 4);
@@ -474,10 +495,26 @@ public final class OmniBufOpaque {
     }
 
     public static int readSint32(byte[] packet, int offset, int length, int fieldNum) {
-        return (int) readSint64(packet, offset, length, fieldNum);
+        return readSint32(packet, offset, length, fieldNum, 0);
+    }
+
+    public static int readSint32(
+            byte[] packet, int offset, int length, int fieldNum, int defaultValue) {
+        long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_SINT);
+        if (packed < 0L) {
+            return defaultValue;
+        }
+        int valStart = (int) (packed >>> 32);
+        int valEnd = valStart + (((int) packed) >>> 4);
+        return (int) PrefixVarint.decodeZigZag64(PrefixVarint.decodeValueOrZero(packet, valStart, valEnd));
     }
 
     public static boolean readBool(byte[] packet, int offset, int length, int fieldNum) {
+        return readBool(packet, offset, length, fieldNum, false);
+    }
+
+    public static boolean readBool(
+            byte[] packet, int offset, int length, int fieldNum, boolean defaultValue) {
         long packed = locateFieldPacked(
             packet,
             offset,
@@ -485,70 +522,108 @@ public final class OmniBufOpaque {
             fieldNum,
             (1 << WireType.WIRE_BOOL_FALSE) | (1 << WireType.WIRE_BOOL_TRUE)
         );
-        return packed >= 0L && (((int) packed) & 0x0F) == WireType.WIRE_BOOL_TRUE;
+        if (packed < 0L) {
+            return defaultValue;
+        }
+        return (((int) packed) & 0x0F) == WireType.WIRE_BOOL_TRUE;
     }
 
     public static int readFixed32(byte[] packet, int offset, int length, int fieldNum) {
+        return readFixed32(packet, offset, length, fieldNum, 0);
+    }
+
+    public static int readFixed32(
+            byte[] packet, int offset, int length, int fieldNum, int defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_FIXED32);
         if (packed < 0L) {
-            return 0;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 4 ? PrefixVarint.getIntLE(packet, valStart) : 0;
+        return valLen >= 4 ? PrefixVarint.getIntLE(packet, valStart) : defaultValue;
     }
 
     public static int readSfixed32(byte[] packet, int offset, int length, int fieldNum) {
+        return readSfixed32(packet, offset, length, fieldNum, 0);
+    }
+
+    public static int readSfixed32(
+            byte[] packet, int offset, int length, int fieldNum, int defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_SFIXED32);
         if (packed < 0L) {
-            return 0;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 4 ? PrefixVarint.getIntLE(packet, valStart) : 0;
+        return valLen >= 4 ? PrefixVarint.getIntLE(packet, valStart) : defaultValue;
     }
 
     public static long readFixed64(byte[] packet, int offset, int length, int fieldNum) {
+        return readFixed64(packet, offset, length, fieldNum, 0L);
+    }
+
+    public static long readFixed64(
+            byte[] packet, int offset, int length, int fieldNum, long defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_FIXED64);
         if (packed < 0L) {
-            return 0L;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 8 ? PrefixVarint.getLongLE(packet, valStart) : 0L;
+        return valLen >= 8 ? PrefixVarint.getLongLE(packet, valStart) : defaultValue;
     }
 
     public static long readSfixed64(byte[] packet, int offset, int length, int fieldNum) {
+        return readSfixed64(packet, offset, length, fieldNum, 0L);
+    }
+
+    public static long readSfixed64(
+            byte[] packet, int offset, int length, int fieldNum, long defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_SFIXED64);
         if (packed < 0L) {
-            return 0L;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 8 ? PrefixVarint.getLongLE(packet, valStart) : 0L;
+        return valLen >= 8 ? PrefixVarint.getLongLE(packet, valStart) : defaultValue;
     }
 
     public static float readFloat32(byte[] packet, int offset, int length, int fieldNum) {
+        return readFloat32(packet, offset, length, fieldNum, 0.0f);
+    }
+
+    public static float readFloat32(
+            byte[] packet, int offset, int length, int fieldNum, float defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_FLOAT32);
         if (packed < 0L) {
-            return 0.0f;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 4 ? Float.intBitsToFloat(PrefixVarint.getIntLE(packet, valStart)) : 0.0f;
+        return valLen >= 4 ? Float.intBitsToFloat(PrefixVarint.getIntLE(packet, valStart)) : defaultValue;
     }
 
     public static double readFloat64(byte[] packet, int offset, int length, int fieldNum) {
+        return readFloat64(packet, offset, length, fieldNum, 0.0d);
+    }
+
+    public static double readFloat64(
+            byte[] packet, int offset, int length, int fieldNum, double defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_FLOAT64);
         if (packed < 0L) {
-            return 0.0d;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 8 ? Double.longBitsToDouble(PrefixVarint.getLongLE(packet, valStart)) : 0.0d;
+        return valLen >= 8 ? Double.longBitsToDouble(PrefixVarint.getLongLE(packet, valStart)) : defaultValue;
     }
 
     public static String readString(byte[] packet, int offset, int length, int fieldNum) {
+        return readString(packet, offset, length, fieldNum, "");
+    }
+
+    public static String readString(
+            byte[] packet, int offset, int length, int fieldNum, String defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_STRING);
         int p;
         int valEnd;
@@ -558,12 +633,12 @@ public final class OmniBufOpaque {
         } else if (packed == LARGE_VALUE_SENTINEL) {
             LocatedField loc = locateFieldGeneral(packet, offset, length, fieldNum, 1 << WireType.WIRE_STRING);
             if (!loc.found()) {
-                return "";
+                return defaultValue == null ? "" : defaultValue;
             }
             p = loc.valueOffset();
             valEnd = loc.valueEnd();
         } else {
-            return "";
+            return defaultValue == null ? "" : defaultValue;
         }
         int b0 = packet[p] & 0xFF;
         if ((b0 & 1) != 0) {
@@ -577,6 +652,11 @@ public final class OmniBufOpaque {
     }
 
     public static byte[] readBytes(byte[] packet, int offset, int length, int fieldNum) {
+        return readBytes(packet, offset, length, fieldNum, EMPTY_BYTES);
+    }
+
+    public static byte[] readBytes(
+            byte[] packet, int offset, int length, int fieldNum, byte[] defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_BYTES);
         int p;
         int valEnd;
@@ -586,12 +666,12 @@ public final class OmniBufOpaque {
         } else if (packed == LARGE_VALUE_SENTINEL) {
             LocatedField loc = locateFieldGeneral(packet, offset, length, fieldNum, 1 << WireType.WIRE_BYTES);
             if (!loc.found()) {
-                return EMPTY_BYTES;
+                return defaultValue == null || defaultValue.length == 0 ? EMPTY_BYTES : defaultValue.clone();
             }
             p = loc.valueOffset();
             valEnd = loc.valueEnd();
         } else {
-            return EMPTY_BYTES;
+            return defaultValue == null || defaultValue.length == 0 ? EMPTY_BYTES : defaultValue.clone();
         }
         long slicePacked = PrefixVarint.readLengthSlicePacked(packet, p, valEnd, 0);
         int start = (int) (slicePacked >>> 32);
@@ -600,6 +680,11 @@ public final class OmniBufOpaque {
     }
 
     public static PacketView readBytesView(byte[] packet, int offset, int length, int fieldNum) {
+        return readBytesView(packet, offset, length, fieldNum, EMPTY_BYTES);
+    }
+
+    public static PacketView readBytesView(
+            byte[] packet, int offset, int length, int fieldNum, byte[] defaultValue) {
         long packed = locateFieldPacked(packet, offset, length, fieldNum, 1 << WireType.WIRE_BYTES);
         int p;
         int valEnd;
@@ -609,12 +694,20 @@ public final class OmniBufOpaque {
         } else if (packed == LARGE_VALUE_SENTINEL) {
             LocatedField loc = locateFieldGeneral(packet, offset, length, fieldNum, 1 << WireType.WIRE_BYTES);
             if (!loc.found()) {
-                return new PacketView(EMPTY_BYTES, 0, 0);
+                if (defaultValue == null || defaultValue.length == 0) {
+                    return new PacketView(EMPTY_BYTES, 0, 0);
+                }
+                byte[] copy = defaultValue.clone();
+                return new PacketView(copy, 0, copy.length);
             }
             p = loc.valueOffset();
             valEnd = loc.valueEnd();
         } else {
-            return new PacketView(EMPTY_BYTES, 0, 0);
+            if (defaultValue == null || defaultValue.length == 0) {
+                return new PacketView(EMPTY_BYTES, 0, 0);
+            }
+            byte[] copy = defaultValue.clone();
+            return new PacketView(copy, 0, copy.length);
         }
         long slicePacked = PrefixVarint.readLengthSlicePacked(packet, p, valEnd, 0);
         int start = (int) (slicePacked >>> 32);
@@ -623,9 +716,14 @@ public final class OmniBufOpaque {
     }
 
     public static long readUint64Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readUint64Indexed(index, packet, offset, length, fieldNum, 0L);
+    }
+
+    public static long readUint64Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, long defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_UINT);
         if (packed < 0L) {
-            return 0L;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valEnd = valStart + (((int) packed) >>> 4);
@@ -633,13 +731,29 @@ public final class OmniBufOpaque {
     }
 
     public static int readUint32Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
-        return (int) readUint64Indexed(index, packet, offset, length, fieldNum);
+        return readUint32Indexed(index, packet, offset, length, fieldNum, 0);
+    }
+
+    public static int readUint32Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, int defaultValue) {
+        long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_UINT);
+        if (packed < 0L) {
+            return defaultValue;
+        }
+        int valStart = (int) (packed >>> 32);
+        int valEnd = valStart + (((int) packed) >>> 4);
+        return (int) PrefixVarint.decodeValueOrZero(packet, valStart, valEnd);
     }
 
     public static long readSint64Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readSint64Indexed(index, packet, offset, length, fieldNum, 0L);
+    }
+
+    public static long readSint64Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, long defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_SINT);
         if (packed < 0L) {
-            return 0L;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valEnd = valStart + (((int) packed) >>> 4);
@@ -647,10 +761,26 @@ public final class OmniBufOpaque {
     }
 
     public static int readSint32Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
-        return (int) readSint64Indexed(index, packet, offset, length, fieldNum);
+        return readSint32Indexed(index, packet, offset, length, fieldNum, 0);
+    }
+
+    public static int readSint32Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, int defaultValue) {
+        long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_SINT);
+        if (packed < 0L) {
+            return defaultValue;
+        }
+        int valStart = (int) (packed >>> 32);
+        int valEnd = valStart + (((int) packed) >>> 4);
+        return (int) PrefixVarint.decodeZigZag64(PrefixVarint.decodeValueOrZero(packet, valStart, valEnd));
     }
 
     public static boolean readBoolIndexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readBoolIndexed(index, packet, offset, length, fieldNum, false);
+    }
+
+    public static boolean readBoolIndexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, boolean defaultValue) {
         long packed = lookupIndexedPacked(
             index,
             packet,
@@ -659,76 +789,114 @@ public final class OmniBufOpaque {
             fieldNum,
             (1 << WireType.WIRE_BOOL_FALSE) | (1 << WireType.WIRE_BOOL_TRUE)
         );
-        return packed >= 0L && (((int) packed) & 0x0F) == WireType.WIRE_BOOL_TRUE;
+        if (packed < 0L) {
+            return defaultValue;
+        }
+        return (((int) packed) & 0x0F) == WireType.WIRE_BOOL_TRUE;
     }
 
     public static int readFixed32Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readFixed32Indexed(index, packet, offset, length, fieldNum, 0);
+    }
+
+    public static int readFixed32Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, int defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_FIXED32);
         if (packed < 0L) {
-            return 0;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 4 ? PrefixVarint.getIntLE(packet, valStart) : 0;
+        return valLen >= 4 ? PrefixVarint.getIntLE(packet, valStart) : defaultValue;
     }
 
     public static int readSfixed32Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readSfixed32Indexed(index, packet, offset, length, fieldNum, 0);
+    }
+
+    public static int readSfixed32Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, int defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_SFIXED32);
         if (packed < 0L) {
-            return 0;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 4 ? PrefixVarint.getIntLE(packet, valStart) : 0;
+        return valLen >= 4 ? PrefixVarint.getIntLE(packet, valStart) : defaultValue;
     }
 
     public static long readFixed64Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readFixed64Indexed(index, packet, offset, length, fieldNum, 0L);
+    }
+
+    public static long readFixed64Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, long defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_FIXED64);
         if (packed < 0L) {
-            return 0L;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 8 ? PrefixVarint.getLongLE(packet, valStart) : 0L;
+        return valLen >= 8 ? PrefixVarint.getLongLE(packet, valStart) : defaultValue;
     }
 
     public static long readSfixed64Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readSfixed64Indexed(index, packet, offset, length, fieldNum, 0L);
+    }
+
+    public static long readSfixed64Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, long defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_SFIXED64);
         if (packed < 0L) {
-            return 0L;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 8 ? PrefixVarint.getLongLE(packet, valStart) : 0L;
+        return valLen >= 8 ? PrefixVarint.getLongLE(packet, valStart) : defaultValue;
     }
 
     public static float readFloat32Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readFloat32Indexed(index, packet, offset, length, fieldNum, 0.0f);
+    }
+
+    public static float readFloat32Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, float defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_FLOAT32);
         if (packed < 0L) {
-            return 0.0f;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 4 ? Float.intBitsToFloat(PrefixVarint.getIntLE(packet, valStart)) : 0.0f;
+        return valLen >= 4 ? Float.intBitsToFloat(PrefixVarint.getIntLE(packet, valStart)) : defaultValue;
     }
 
     public static double readFloat64Indexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readFloat64Indexed(index, packet, offset, length, fieldNum, 0.0d);
+    }
+
+    public static double readFloat64Indexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, double defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_FLOAT64);
         if (packed < 0L) {
-            return 0.0d;
+            return defaultValue;
         }
         int valStart = (int) (packed >>> 32);
         int valLen = ((int) packed) >>> 4;
-        return valLen >= 8 ? Double.longBitsToDouble(PrefixVarint.getLongLE(packet, valStart)) : 0.0d;
+        return valLen >= 8 ? Double.longBitsToDouble(PrefixVarint.getLongLE(packet, valStart)) : defaultValue;
     }
 
     public static String readStringIndexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readStringIndexed(index, packet, offset, length, fieldNum, "");
+    }
+
+    public static String readStringIndexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, String defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_STRING);
         if (packed == LARGE_VALUE_SENTINEL) {
-            return readString(packet, offset, length, fieldNum);
+            return readString(packet, offset, length, fieldNum, defaultValue);
         }
         if (packed < 0L) {
-            return "";
+            return defaultValue == null ? "" : defaultValue;
         }
         int p = (int) (packed >>> 32);
         int valEnd = p + (((int) packed) >>> 4);
@@ -744,12 +912,17 @@ public final class OmniBufOpaque {
     }
 
     public static byte[] readBytesIndexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readBytesIndexed(index, packet, offset, length, fieldNum, EMPTY_BYTES);
+    }
+
+    public static byte[] readBytesIndexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, byte[] defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_BYTES);
         if (packed == LARGE_VALUE_SENTINEL) {
-            return readBytes(packet, offset, length, fieldNum);
+            return readBytes(packet, offset, length, fieldNum, defaultValue);
         }
         if (packed < 0L) {
-            return EMPTY_BYTES;
+            return defaultValue == null || defaultValue.length == 0 ? EMPTY_BYTES : defaultValue.clone();
         }
         int p = (int) (packed >>> 32);
         int valEnd = p + (((int) packed) >>> 4);
@@ -760,12 +933,21 @@ public final class OmniBufOpaque {
     }
 
     public static PacketView readBytesViewIndexed(long[] index, byte[] packet, int offset, int length, int fieldNum) {
+        return readBytesViewIndexed(index, packet, offset, length, fieldNum, EMPTY_BYTES);
+    }
+
+    public static PacketView readBytesViewIndexed(
+            long[] index, byte[] packet, int offset, int length, int fieldNum, byte[] defaultValue) {
         long packed = lookupIndexedPacked(index, packet, offset, length, fieldNum, 1 << WireType.WIRE_BYTES);
         if (packed == LARGE_VALUE_SENTINEL) {
-            return readBytesView(packet, offset, length, fieldNum);
+            return readBytesView(packet, offset, length, fieldNum, defaultValue);
         }
         if (packed < 0L) {
-            return new PacketView(EMPTY_BYTES, 0, 0);
+            if (defaultValue == null || defaultValue.length == 0) {
+                return new PacketView(EMPTY_BYTES, 0, 0);
+            }
+            byte[] copy = defaultValue.clone();
+            return new PacketView(copy, 0, copy.length);
         }
         int p = (int) (packed >>> 32);
         int valEnd = p + (((int) packed) >>> 4);
