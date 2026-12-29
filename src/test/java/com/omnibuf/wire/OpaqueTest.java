@@ -290,4 +290,65 @@ class OpaqueTest {
         }
         assertTrue(failures.isEmpty(), () -> "Concurrent Opaque read failures: " + failures);
     }
+
+    @Test
+    void opaqueReadMapPropagatesMaxCollectionElementsToPooledDecoder() {
+        OmniBufEncoder enc = new OmniBufEncoder();
+        enc.beginTypedMap(1, WireType.WIRE_STRING, WireType.WIRE_SUB_MSG, 1);
+        enc.writeStringElement("k");
+        enc.beginInlineSubMsg();
+        enc.writeUint64List(1, List.of(10L, 20L, 30L, 40L));
+        enc.endInlineSubMsg();
+        enc.endTypedMap();
+        byte[] packet = enc.toByteArray();
+
+        OmniBufOpaque.OpaqueElementReader<List<Long>> nestedArrayReader = dec -> {
+            OmniBufDecoder.Slice sub = dec.readLengthPrefixedSlice(0);
+            int saved = dec.setSlice(sub.offset(), sub.end());
+            List<Long> vals = new ArrayList<>();
+            while (dec.hasRemaining()) {
+                long tag = dec.readTag();
+                if ((tag >>> 4) == 1L && (int) (tag & 0x0FL) == WireType.WIRE_ARRAY) {
+                    long arr = dec.beginArray(WireType.WIRE_UINT, 0);
+                    int count = (int) arr;
+                    for (int i = 0; i < count; i++) {
+                        vals.add(dec.readVarint());
+                    }
+                    dec.endContainer((int) (arr >>> 32));
+                } else {
+                    dec.skipOrValidateUnknown((int) (tag >>> 4), (int) (tag & 0x0FL), 1);
+                }
+            }
+            dec.endContainer(saved);
+            return vals;
+        };
+
+        assertThrows(
+            OmniBufException.class,
+            () -> OmniBufOpaque.readMap(
+                packet,
+                0,
+                packet.length,
+                1,
+                WireType.WIRE_STRING,
+                WireType.WIRE_SUB_MSG,
+                OmniBufDecoder::readString,
+                nestedArrayReader,
+                3
+            )
+        );
+
+        Map<String, List<Long>> decoded = OmniBufOpaque.readMap(
+            packet,
+            0,
+            packet.length,
+            1,
+            WireType.WIRE_STRING,
+            WireType.WIRE_SUB_MSG,
+            OmniBufDecoder::readString,
+            nestedArrayReader,
+            4
+        );
+        assertEquals(List.of(10L, 20L, 30L, 40L), decoded.get("k"));
+    }
 }

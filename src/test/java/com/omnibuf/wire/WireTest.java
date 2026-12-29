@@ -335,4 +335,42 @@ class WireTest {
             () -> OmniBufDecoder.readStringSliceInto(badPayload, 0, badPayload.length, sink, 1)
         );
     }
+
+    @Test
+    void codecPoolReturnScratchRejectsMismatchedArrayLengths() {
+        byte[] original = CodecPool.checkoutScratch();
+        assertEquals(CodecPool.DIRECT_SCRATCH_CAPACITY, original.length);
+        try {
+            byte[] tooSmall = new byte[16];
+            byte[] tooLarge = new byte[CodecPool.DIRECT_SCRATCH_CAPACITY + 64];
+            CodecPool.returnScratch(tooSmall);
+            byte[] checkedOutAfterSmall = CodecPool.checkoutScratch();
+            assertEquals(CodecPool.DIRECT_SCRATCH_CAPACITY, checkedOutAfterSmall.length);
+            assertNotSame(tooSmall, checkedOutAfterSmall);
+
+            CodecPool.returnScratch(tooLarge);
+            byte[] checkedOutAfterLarge = CodecPool.checkoutScratch();
+            assertEquals(CodecPool.DIRECT_SCRATCH_CAPACITY, checkedOutAfterLarge.length);
+            assertNotSame(tooLarge, checkedOutAfterLarge);
+
+            CodecPool.returnScratch(original);
+            byte[] checkedOutOriginal = CodecPool.checkoutScratch();
+            assertSame(original, checkedOutOriginal);
+            original = checkedOutOriginal;
+        } finally {
+            CodecPool.returnScratch(original);
+        }
+    }
+
+    @Test
+    void readStringSpanAndReadSubMsgSpanRejectTruncatedPayloads() {
+        // 1-byte prefix varint claiming 10 bytes when only 2 bytes follow
+        byte[] truncStr = new byte[] {(byte) ((10 << 1) | 1), 'a', 'b'};
+        assertThrows(OmniBufException.class, () -> OmniBufDecoder.readStringSpan(truncStr, 0, truncStr.length));
+
+        // 2-byte prefix varint claiming 300 bytes when only 2 bytes follow
+        int len300 = (300 << 2) | 2;
+        byte[] truncSub = new byte[] {(byte) len300, (byte) (len300 >>> 8), 0x01, 0x02};
+        assertThrows(OmniBufException.class, () -> OmniBufDecoder.readSubMsgSpan(truncSub, 0, truncSub.length));
+    }
 }

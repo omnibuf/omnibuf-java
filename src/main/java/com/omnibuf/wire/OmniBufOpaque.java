@@ -1940,7 +1940,12 @@ public final class OmniBufOpaque {
             return Collections.emptyMap();
         }
         Map<K, V> out = new LinkedHashMap<>();
-        OmniBufDecoder dec = CodecPool.acquireDecoder(packet, offset, length);
+        UnmarshalOptions opts = new UnmarshalOptions(
+            Math.max(UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES, length),
+            maxCollectionElements,
+            UnmarshalOptions.DEFAULT_MAX_NESTING_DEPTH
+        );
+        OmniBufDecoder dec = CodecPool.acquireDecoder(packet, offset, length, opts);
         try {
             for (OmniBufDecoder.Slice body : bodies) {
                 OmniBufDecoder.MapHeader hdr =

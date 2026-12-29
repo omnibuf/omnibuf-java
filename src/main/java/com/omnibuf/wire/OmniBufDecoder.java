@@ -225,9 +225,10 @@ public final class OmniBufDecoder {
     public static long readStringSpan(byte[] buf, int pos, int lim) {
         int b0;
         if (pos < lim && ((b0 = buf[pos] & 0xFF) & 1) != 0) {
-            int end = pos + 1 + (b0 >>> 1);
-            if (end <= lim) {
-                return (((long) (pos + 1)) << 32) | (end & 0xFFFF_FFFFL);
+            int start = pos + 1;
+            int len = b0 >>> 1;
+            if (lim - start >= len) {
+                return (((long) start) << 32) | ((start + len) & 0xFFFF_FFFFL);
             }
         }
         return PrefixVarint.readLengthSlicePacked(buf, pos, lim, 0);
@@ -236,9 +237,10 @@ public final class OmniBufDecoder {
     public static long readSubMsgSpan(byte[] buf, int pos, int lim) {
         int b0;
         if (lim - pos >= 2 && ((b0 = buf[pos] & 0xFF) & 3) == 2) {
-            int end = pos + 2 + ((b0 | ((buf[pos + 1] & 0xFF) << 8)) >>> 2);
-            if (end <= lim) {
-                return (((long) (pos + 2)) << 32) | (end & 0xFFFF_FFFFL);
+            int start = pos + 2;
+            int len = (b0 | ((buf[pos + 1] & 0xFF) << 8)) >>> 2;
+            if (lim - start >= len) {
+                return (((long) start) << 32) | ((start + len) & 0xFFFF_FFFFL);
             }
         }
         return PrefixVarint.readLengthSlicePacked(buf, pos, lim, 0);

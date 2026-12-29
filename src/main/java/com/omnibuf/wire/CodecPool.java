@@ -80,7 +80,9 @@ public final class CodecPool {
     }
 
     public static void returnScratch(byte[] scratch) {
-        if (scratch != null && !Thread.currentThread().isVirtual()) {
+        if (scratch != null
+                && scratch.length == DIRECT_SCRATCH_CAPACITY
+                && !Thread.currentThread().isVirtual()) {
             SLOT.get().scratch = scratch;
         }
     }
