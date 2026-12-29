@@ -21,12 +21,13 @@ import java.util.TreeMap;
 public final class OmniBufEncoder {
 
     private static final int MAX_ARRAY_SIZE = Integer.MAX_VALUE - 8;
-    private static final int CHAR_SCRATCH_SIZE = 2048;
+    private static final int CHAR_SCRATCH_SIZE = 4096;
 
     final boolean isPooledSlot;
     boolean pooledInUse;
 
     private byte[] buf;
+    private byte[] savedPooledBuf;
     private int pos;
 
     private int[] lenStack;
@@ -139,6 +140,38 @@ public final class OmniBufEncoder {
 
     public void setRawPosition(int newPos) {
         this.pos = newPos;
+    }
+
+    public void beginDirect(byte[] directBuf) {
+        this.savedPooledBuf = this.buf;
+        this.buf = directBuf;
+        this.pos = 0;
+        this.stackDepth = 0;
+        this.depth = 0;
+        this.cachedByteBuf = null;
+    }
+
+    public byte[] finishDirect(byte[] directBuf) {
+        if (depth != 0 || stackDepth != 0) {
+            throw new OmniBufException("omnibuf: unclosed container on encoder (depth=" + depth + ")");
+        }
+        byte[] result = (this.buf == directBuf && this.pos == directBuf.length)
+            ? directBuf
+            : Arrays.copyOf(this.buf, this.pos);
+        restoreIfDirect();
+        return result;
+    }
+
+    void restoreIfDirect() {
+        byte[] saved = this.savedPooledBuf;
+        if (saved != null) {
+            this.buf = saved;
+            this.savedPooledBuf = null;
+            this.cachedByteBuf = null;
+            this.pos = 0;
+            this.stackDepth = 0;
+            this.depth = 0;
+        }
     }
 
     public byte[] toByteArray() {
@@ -337,6 +370,19 @@ public final class OmniBufEncoder {
         pos += 8;
     }
 
+    private void writeStringBytesExact(byte[] utf8, String s) {
+        int len = utf8.length;
+        int hdr = len <= 127 ? 1 : PrefixVarint.encodedLength32(len);
+        byte[] dst = ensureFree(hdr + len);
+        int p = this.pos;
+        if (len <= 127) {
+            dst[p++] = (byte) ((len << 1) | 1);
+        } else {
+            p = PrefixVarint.writeUint32(dst, p, len);
+        }
+        this.pos = Utf8Validator.copyUtf8Checked(utf8, len, dst, p, s);
+    }
+
     public void writeString1BTag(byte encodedTag, String s) {
         if (s == null || s.isEmpty()) {
             byte[] dst = ensureFree(2);
@@ -347,15 +393,31 @@ public final class OmniBufEncoder {
             return;
         }
         int n = s.length();
-        if (n <= 127) {
-            byte[] dst = ensureFree(2 + n);
-            dst[this.pos++] = encodedTag;
-            writeShortAsciiOrFallback(s, n);
+        if (n <= 512) {
+            byte[] dst = this.buf;
+            int p = this.pos;
+            if (dst.length - p >= 10 + n * 3) {
+                dst[p++] = encodedTag;
+                this.pos = Utf8Validator.writeStringUtf8Direct(dst, p, s);
+                return;
+            }
+            byte[] utf8 = s.getBytes(StandardCharsets.UTF_8);
+            int len = utf8.length;
+            dst = ensureFree(1 + PrefixVarint.encodedLength32(len) + len);
+            p = this.pos;
+            dst[p++] = encodedTag;
+            p = len <= 127 ? write1BLen(dst, p, len) : PrefixVarint.writeUint32(dst, p, len);
+            this.pos = Utf8Validator.copyUtf8Checked(utf8, len, dst, p, s);
             return;
         }
-        byte[] dst = ensureFree(10);
-        dst[this.pos++] = encodedTag;
+        ensureFree(1);
+        this.buf[this.pos++] = encodedTag;
         writeLargeStringStreamed(s, n);
+    }
+
+    private static int write1BLen(byte[] dst, int p, int len) {
+        dst[p] = (byte) ((len << 1) | 1);
+        return p + 1;
     }
 
     public void writeString2BTag(short encodedTagLE, String s) {
@@ -368,15 +430,25 @@ public final class OmniBufEncoder {
             return;
         }
         int n = s.length();
-        if (n <= 127) {
-            byte[] dst = ensureFree(3 + n);
+        if (n <= 512) {
+            byte[] dst = this.buf;
             int p = this.pos;
+            if (dst.length - p >= 11 + n * 3) {
+                PrefixVarint.setShortLE(dst, p, encodedTagLE);
+                this.pos = Utf8Validator.writeStringUtf8Direct(dst, p + 2, s);
+                return;
+            }
+            byte[] utf8 = s.getBytes(StandardCharsets.UTF_8);
+            int len = utf8.length;
+            dst = ensureFree(2 + PrefixVarint.encodedLength32(len) + len);
+            p = this.pos;
             PrefixVarint.setShortLE(dst, p, encodedTagLE);
-            this.pos = p + 2;
-            writeShortAsciiOrFallback(s, n);
+            p += 2;
+            p = len <= 127 ? write1BLen(dst, p, len) : PrefixVarint.writeUint32(dst, p, len);
+            this.pos = Utf8Validator.copyUtf8Checked(utf8, len, dst, p, s);
             return;
         }
-        byte[] dst = ensureFree(11);
+        byte[] dst = ensureFree(2);
         int p = this.pos;
         PrefixVarint.setShortLE(dst, p, encodedTagLE);
         this.pos = p + 2;
@@ -384,27 +456,36 @@ public final class OmniBufEncoder {
     }
 
     public void writeString(int fieldNumber, String s) {
+        int tagBytes = (fieldNumber > 0 && fieldNumber < 8) ? 1 : (fieldNumber >= 8 && fieldNumber < 1024 ? 2 : 9);
         if (s == null || s.isEmpty()) {
-            ensureCapacity(10);
+            ensureCapacity(tagBytes + 1);
             writeTagUnchecked(fieldNumber, WireType.WIRE_STRING);
             buf[pos++] = 1;
             return;
         }
         int n = s.length();
-        if (n <= 127) {
-            ensureCapacity(10 + n);
+        if (n <= 512) {
+            if (this.buf.length - this.pos >= tagBytes + 9 + n * 3) {
+                writeTagUnchecked(fieldNumber, WireType.WIRE_STRING);
+                this.pos = Utf8Validator.writeStringUtf8Direct(this.buf, this.pos, s);
+                return;
+            }
+            byte[] utf8 = s.getBytes(StandardCharsets.UTF_8);
+            int len = utf8.length;
+            ensureCapacity(tagBytes + PrefixVarint.encodedLength32(len) + len);
             writeTagUnchecked(fieldNumber, WireType.WIRE_STRING);
-            writeShortAsciiOrFallback(s, n);
+            writeStringBytesExact(utf8, s);
             return;
         }
-        ensureCapacity(9);
+        ensureCapacity(tagBytes);
         writeTagUnchecked(fieldNumber, WireType.WIRE_STRING);
         writeLargeStringStreamed(s, n);
     }
 
     public void writeBytes(int fieldNumber, byte[] data) {
         int len = data == null ? 0 : data.length;
-        ensureCapacityLong((long) pos + 18L + (long) len);
+        int tagBytes = (fieldNumber > 0 && fieldNumber < 8) ? 1 : (fieldNumber >= 8 && fieldNumber < 1024 ? 2 : 9);
+        ensureCapacityLong((long) pos + (long) tagBytes + (long) PrefixVarint.encodedLength32(len) + (long) len);
         writeTagUnchecked(fieldNumber, WireType.WIRE_BYTES);
         pos = PrefixVarint.write(buf, pos, len);
         if (len > 0) {
@@ -420,69 +501,15 @@ public final class OmniBufEncoder {
             return;
         }
         int n = s.length();
-        if (n <= 127) {
-            ensureCapacity(1 + n);
-            writeShortAsciiOrFallback(s, n);
+        if (n <= 512) {
+            if (this.buf.length - this.pos >= 9 + n * 3) {
+                this.pos = Utf8Validator.writeStringUtf8Direct(this.buf, this.pos, s);
+                return;
+            }
+            writeStringBytesExact(s.getBytes(StandardCharsets.UTF_8), s);
             return;
         }
         writeLargeStringStreamed(s, n);
-    }
-
-    private void writeShortAsciiOrFallback(String s, int n) {
-        int lenBytePos = this.pos;
-        int nextP = writeShortAsciiInto(this.buf, lenBytePos, s, n);
-        if (nextP >= 0) {
-            this.pos = nextP;
-            return;
-        }
-        writeStringNonAsciiTail(s, n, lenBytePos, 1, ~nextP);
-    }
-
-    private static int writeShortAsciiInto(byte[] dst, int lenBytePos, String s, int n) {
-        int p = lenBytePos + 1;
-        int i = 0;
-        for (; i + 8 <= n; i += 8) {
-            int c0 = s.charAt(i);
-            int c1 = s.charAt(i + 1);
-            int c2 = s.charAt(i + 2);
-            int c3 = s.charAt(i + 3);
-            int c4 = s.charAt(i + 4);
-            int c5 = s.charAt(i + 5);
-            int c6 = s.charAt(i + 6);
-            int c7 = s.charAt(i + 7);
-            if (((c0 | c1 | c2 | c3 | c4 | c5 | c6 | c7) & 0xFF80) != 0) {
-                return ~i;
-            }
-            long word = (long) c0
-                | ((long) c1 << 8)
-                | ((long) c2 << 16)
-                | ((long) c3 << 24)
-                | ((long) c4 << 32)
-                | ((long) c5 << 40)
-                | ((long) c6 << 48)
-                | ((long) c7 << 56);
-            PrefixVarint.setLongLE(dst, p + i, word);
-        }
-        if (i + 4 <= n) {
-            int c0 = s.charAt(i);
-            int c1 = s.charAt(i + 1);
-            int c2 = s.charAt(i + 2);
-            int c3 = s.charAt(i + 3);
-            if (((c0 | c1 | c2 | c3) & 0xFF80) != 0) {
-                return ~i;
-            }
-            PrefixVarint.setIntLE(dst, p + i, c0 | (c1 << 8) | (c2 << 16) | (c3 << 24));
-            i += 4;
-        }
-        for (; i < n; i++) {
-            int c = s.charAt(i);
-            if (c >= 0x80) {
-                return ~i;
-            }
-            dst[p + i] = (byte) c;
-        }
-        dst[lenBytePos] = (byte) ((n << 1) | 1);
-        return p + n;
     }
 
     private void writeLargeStringStreamed(String s, int n) {
@@ -587,80 +614,6 @@ public final class OmniBufEncoder {
         PrefixVarint.write(this.buf, lenPos, utf8Len);
     }
 
-    private void writeStringNonAsciiTail(
-            String s, int n, int lenPos, int reservedHdr, int asciiPrefixLen) {
-        long tailUtf8 = utf8LengthStrictFrom(s, asciiPrefixLen, n);
-        long totalUtf8Long = (long) asciiPrefixLen + tailUtf8;
-        if (totalUtf8Long > MAX_ARRAY_SIZE - 16) {
-            throw new OmniBufException("omnibuf: UTF-8 string exceeds maximum array size");
-        }
-        int utf8Len = (int) totalUtf8Long;
-        int actualHdr = PrefixVarint.encodedLength(utf8Len);
-        this.pos = lenPos;
-        ensureCapacityLong((long) lenPos + (long) actualHdr + (long) utf8Len);
-        byte[] dst = this.buf;
-        if (actualHdr != reservedHdr && asciiPrefixLen > 0) {
-            System.arraycopy(dst, lenPos + reservedHdr, dst, lenPos + actualHdr, asciiPrefixLen);
-        }
-        PrefixVarint.write(dst, lenPos, utf8Len);
-        this.pos = encodeUtf8RangeInto(s, asciiPrefixLen, n, dst, lenPos + actualHdr + asciiPrefixLen);
-    }
-
-    private static long utf8LengthStrictFrom(String s, int start, int n) {
-        long len = n - start;
-        for (int i = start; i < n; i++) {
-            char c = s.charAt(i);
-            if (c < 0x80) {
-                continue;
-            }
-            if (c < 0x800) {
-                len += 1;
-            } else if (c < 0xD800 || c > 0xDFFF) {
-                len += 2;
-            } else if (c <= 0xDBFF && i + 1 < n) {
-                char low = s.charAt(i + 1);
-                if (low < 0xDC00 || low > 0xDFFF) {
-                    throw new OmniBufException("omnibuf: unpaired UTF-16 surrogate in WireString");
-                }
-                len += 2;
-                i++;
-            } else {
-                throw new OmniBufException("omnibuf: unpaired UTF-16 surrogate in WireString");
-            }
-        }
-        return len;
-    }
-
-    private static int encodeUtf8RangeInto(String s, int start, int n, byte[] dst, int p) {
-        for (int i = start; i < n; i++) {
-            char c = s.charAt(i);
-            if (c < 0x80) {
-                dst[p++] = (byte) c;
-            } else if (c < 0x800) {
-                dst[p++] = (byte) (0xC0 | (c >>> 6));
-                dst[p++] = (byte) (0x80 | (c & 0x3F));
-            } else if (c < 0xD800 || c > 0xDFFF) {
-                dst[p++] = (byte) (0xE0 | (c >>> 12));
-                dst[p++] = (byte) (0x80 | ((c >>> 6) & 0x3F));
-                dst[p++] = (byte) (0x80 | (c & 0x3F));
-            } else if (c <= 0xDBFF && i + 1 < n) {
-                char low = s.charAt(i + 1);
-                if (low < 0xDC00 || low > 0xDFFF) {
-                    throw new OmniBufException("omnibuf: unpaired UTF-16 surrogate in WireString");
-                }
-                int cp = 0x10000 + (((c - 0xD800) << 10) | (low - 0xDC00));
-                dst[p++] = (byte) (0xF0 | (cp >>> 18));
-                dst[p++] = (byte) (0x80 | ((cp >>> 12) & 0x3F));
-                dst[p++] = (byte) (0x80 | ((cp >>> 6) & 0x3F));
-                dst[p++] = (byte) (0x80 | (cp & 0x3F));
-                i++;
-            } else {
-                throw new OmniBufException("omnibuf: unpaired UTF-16 surrogate in WireString");
-            }
-        }
-        return p;
-    }
-
     public void writeBytesElement(byte[] data) {
         int len = data == null ? 0 : data.length;
         ensureCapacityLong((long) pos + 9L + (long) len);
@@ -688,7 +641,8 @@ public final class OmniBufEncoder {
                 "omnibuf: container nesting depth exceeds MaxNestingDepth (" + WireType.MAX_CONTAINER_DEPTH + ")"
             );
         }
-        ensureCapacity(13);
+        int tagBytes = (fieldNumber >= 0 && fieldNumber < 8) ? 1 : (fieldNumber < 1024 ? 2 : 9);
+        ensureCapacity(tagBytes + (largeHint ? 4 : 2));
         if (fieldNumber == 0) {
             buf[pos++] = WireType.FIELD0_TAG_BYTE;
         } else {
@@ -748,10 +702,11 @@ public final class OmniBufEncoder {
                 "omnibuf: container nesting depth exceeds MaxNestingDepth (" + WireType.MAX_CONTAINER_DEPTH + ")"
             );
         }
-        ensureCapacity(23);
+        int hdrSize = largeHint ? 4 : 2;
+        int tagBytes = fieldNumber < 8 ? 1 : (fieldNumber < 1024 ? 2 : 9);
+        ensureCapacity(tagBytes + hdrSize + 1 + PrefixVarint.encodedLength32(count));
         writeTagUnchecked(fieldNumber, WireType.WIRE_ARRAY);
         int lenPos = this.pos;
-        int hdrSize = largeHint ? 4 : 2;
         buf[lenPos + hdrSize] = (byte) elemWireType;
         this.pos = PrefixVarint.write(buf, lenPos + hdrSize + 1, Integer.toUnsignedLong(count));
         this.depth++;
@@ -989,12 +944,6 @@ public final class OmniBufEncoder {
         return this.pos;
     }
 
-    private int writeStringNonAsciiFrom(int lenBytePos, String s, int slen, int asciiPrefixLen) {
-        this.pos = lenBytePos;
-        writeStringNonAsciiTail(s, slen, lenBytePos, 1, asciiPrefixLen);
-        return this.pos;
-    }
-
     public void writeStringList(int fieldNumber, List<String> values) {
         int n = values == null ? 0 : values.size();
         if (n == 0) {
@@ -1012,15 +961,8 @@ public final class OmniBufEncoder {
         int cap = dst.length;
         for (int i = 0; ; ) {
             int slen;
-            if (s != null && (slen = s.length()) > 0 && slen <= 127 && cap - p >= 1 + slen) {
-                int nextP = writeShortAsciiInto(dst, p, s, slen);
-                if (nextP >= 0) {
-                    p = nextP;
-                } else {
-                    p = writeStringNonAsciiFrom(p, s, slen, ~nextP);
-                    dst = this.buf;
-                    cap = dst.length;
-                }
+            if (s != null && (slen = s.length()) > 0 && slen <= 512 && cap - p >= 9 + slen * 3) {
+                p = Utf8Validator.writeStringUtf8Direct(dst, p, s);
             } else {
                 p = writeStringElementSlow(p, s);
                 dst = this.buf;
@@ -1071,7 +1013,21 @@ public final class OmniBufEncoder {
         int n = values == null ? 0 : values.size();
         int lenPos = beginTypedArrayFast(fieldNumber, WireType.WIRE_UINT, n, n > 16_380);
         if (n > 0) {
-            ensureCapacityLong((long) pos + (long) n * 9L);
+            if ((long) (this.buf.length - this.pos) < (long) n * 9L) {
+                long exact = 0L;
+                if (values instanceof IntArrayList il) {
+                    int[] raw = il.rawArray();
+                    for (int i = 0; i < n; i++) {
+                        exact += PrefixVarint.encodedLength32(raw[i]);
+                    }
+                } else {
+                    for (int i = 0; i < n; i++) {
+                        Integer elem = values.get(i);
+                        exact += PrefixVarint.encodedLength32(elem == null ? 0 : elem);
+                    }
+                }
+                ensureCapacityLong((long) pos + exact);
+            }
             byte[] dst = this.buf;
             int p = this.pos;
             if (values instanceof IntArrayList il) {
@@ -1109,7 +1065,21 @@ public final class OmniBufEncoder {
         int n = values == null ? 0 : values.size();
         int lenPos = beginTypedArrayFast(fieldNumber, WireType.WIRE_UINT, n, n > 16_380);
         if (n > 0) {
-            ensureCapacityLong((long) pos + (long) n * 9L);
+            if ((long) (this.buf.length - this.pos) < (long) n * 9L) {
+                long exact = 0L;
+                if (values instanceof LongArrayList ll) {
+                    long[] raw = ll.rawArray();
+                    for (int i = 0; i < n; i++) {
+                        exact += PrefixVarint.encodedLength(raw[i]);
+                    }
+                } else {
+                    for (int i = 0; i < n; i++) {
+                        Long elem = values.get(i);
+                        exact += PrefixVarint.encodedLength(elem == null ? 0L : elem);
+                    }
+                }
+                ensureCapacityLong((long) pos + exact);
+            }
             byte[] dst = this.buf;
             int p = this.pos;
             if (values instanceof LongArrayList ll) {
@@ -1132,7 +1102,23 @@ public final class OmniBufEncoder {
         int n = values == null ? 0 : values.size();
         int lenPos = beginTypedArrayFast(fieldNumber, WireType.WIRE_SINT, n, n > 16_380);
         if (n > 0) {
-            ensureCapacityLong((long) pos + (long) n * 9L);
+            if ((long) (this.buf.length - this.pos) < (long) n * 9L) {
+                long exact = 0L;
+                if (values instanceof IntArrayList il) {
+                    int[] raw = il.rawArray();
+                    for (int i = 0; i < n; i++) {
+                        int v = raw[i];
+                        exact += PrefixVarint.encodedLength32((v << 1) ^ (v >> 31));
+                    }
+                } else {
+                    for (int i = 0; i < n; i++) {
+                        Integer elem = values.get(i);
+                        int v = elem == null ? 0 : elem;
+                        exact += PrefixVarint.encodedLength32((v << 1) ^ (v >> 31));
+                    }
+                }
+                ensureCapacityLong((long) pos + exact);
+            }
             byte[] dst = this.buf;
             int p = this.pos;
             if (values instanceof IntArrayList il) {
@@ -1155,7 +1141,21 @@ public final class OmniBufEncoder {
         int n = values == null ? 0 : values.size();
         int lenPos = beginTypedArrayFast(fieldNumber, WireType.WIRE_SINT, n, n > 16_380);
         if (n > 0) {
-            ensureCapacityLong((long) pos + (long) n * 9L);
+            if ((long) (this.buf.length - this.pos) < (long) n * 9L) {
+                long exact = 0L;
+                if (values instanceof LongArrayList ll) {
+                    long[] raw = ll.rawArray();
+                    for (int i = 0; i < n; i++) {
+                        exact += PrefixVarint.encodedLength(PrefixVarint.encodeZigZag64(raw[i]));
+                    }
+                } else {
+                    for (int i = 0; i < n; i++) {
+                        Long elem = values.get(i);
+                        exact += PrefixVarint.encodedLength(PrefixVarint.encodeZigZag64(elem == null ? 0L : elem));
+                    }
+                }
+                ensureCapacityLong((long) pos + exact);
+            }
             byte[] dst = this.buf;
             int p = this.pos;
             if (values instanceof LongArrayList ll) {

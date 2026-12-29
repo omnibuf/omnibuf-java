@@ -129,33 +129,231 @@ public final class PeerUpdateOmniBuf {
     }
 
     public static byte[] marshal(OmniBufPeerUpdate msg) {
-        return marshal(msg, MarshalOptions.DEFAULT);
-    }
-
-    public static byte[] marshal(OmniBufPeerUpdate msg, MarshalOptions options) {
         if (msg == null) {
             throw new com.omnibuf.OmniBufException("omnibuf: cannot marshal null PeerUpdate");
         }
-        MarshalOptions opts = options == null ? MarshalOptions.DEFAULT : options;
+        CodecPool.Scratch scratch = CodecPool.acquireScratch();
+        int end;
+        try {
+            byte[] dst = scratch.buf;
+            end = encodeInto(dst, 0, msg);
+            if (end >= 0) {
+                return java.util.Arrays.copyOf(dst, end);
+            }
+        } finally {
+            scratch.release();
+        }
+        return marshalLarge(msg);
+    }
+
+    private static byte[] marshalLarge(OmniBufPeerUpdate msg) {
         com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();
         try {
-            if (opts.selfDescribing()) {
+            long estSize = estimateAsciiSizeLong(msg);
+            if (estSize > 0L && estSize <= Integer.MAX_VALUE - 64L) {
+                byte[] out = new byte[(int) estSize];
+                enc.beginDirect(out);
+                encode(enc, msg, true);
+                return enc.finishDirect(out);
+            }
+            encode(enc, msg, true);
+            return enc.toByteArray();
+        } finally {
+            CodecPool.releaseEncoder(enc);
+        }
+    }
+
+    public static byte[] marshal(OmniBufPeerUpdate msg, MarshalOptions options) {
+        if (options == null || (!options.selfDescribing() && options.deterministic())) {
+            return marshal(msg);
+        }
+        if (msg == null) {
+            throw new com.omnibuf.OmniBufException("omnibuf: cannot marshal null PeerUpdate");
+        }
+        com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();
+        try {
+            if (options.selfDescribing()) {
                 if (isCyclicSchema()) {
                     SchemaMeta dyn = instanceSchemaMeta(msg, 1);
                     if (dyn != null) {
-                        dyn.writeField0(enc, opts.deterministic());
+                        dyn.writeField0(enc, options.deterministic());
                     }
-                } else if (opts.deterministic()) {
+                } else if (options.deterministic()) {
                     enc.writeRawBytes(field0Bytes());
                 } else {
                     schemaMeta().writeField0(enc, false);
                 }
             }
-            encode(enc, msg, opts.deterministic());
+            encode(enc, msg, options.deterministic());
             return enc.toByteArray();
         } finally {
             CodecPool.releaseEncoder(enc);
         }
+    }
+
+    public static int encodeInto(byte[] dst, int p, OmniBufPeerUpdate msg) {
+        if (p > 16324) {
+            return -1;
+        }
+        dst[p++] = (byte) 0x21;
+        p = PrefixVarint.writeUint32(dst, p, msg.asn);
+        dst[p++] = (byte) 0x55;
+        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.routerId);
+        if (p < 0) { return -1; }
+        dst[p++] = msg.active ? (byte) 0x67 : (byte) 0x65;
+        dst[p++] = (byte) 0x81;
+        p = PrefixVarint.write(dst, p, msg.uptimeSec);
+        dst[p++] = (byte) 0xa3;
+        p = PrefixVarint.writeUint32(dst, p, (msg.rssiDbm << 1) ^ (msg.rssiDbm >> 31));
+        dst[p++] = (byte) 0xd3;
+        PrefixVarint.setLongLE(dst, p, Double.doubleToRawLongBits(msg.cpuLoad));
+        p += 8;
+        {
+            var l7 = msg.tags;
+            int n = l7 == null ? 0 : l7.size();
+            if (n > 16_383 || p + 16 > 16_383) { return -1; }
+            dst[p++] = (byte) 0xfb;
+            int lenPos = p;
+            dst[p + 2] = (byte) WireType.WIRE_STRING;
+            if (n <= 127) {
+                dst[p + 3] = (byte) ((n << 1) | 1);
+                p += 4;
+            } else {
+                PrefixVarint.writeOverlong2Byte(dst, p + 3, n);
+                p += 5;
+            }
+            for (int i = 0; i < n; i++) {
+                p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, l7.get(i));
+                if (p < 0) { return -1; }
+            }
+            PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));
+        }
+        {
+            var l8 = msg.prefixes;
+            int n = l8 == null ? 0 : l8.size();
+            if (n > 1_820 || p + 16 + n * 9 > 16_383) { return -1; }
+            dst[p++] = (byte) 0x36;
+            dst[p++] = (byte) 0x2;
+            int lenPos = p;
+            dst[p + 2] = (byte) WireType.WIRE_UINT;
+            if (n <= 127) {
+                dst[p + 3] = (byte) ((n << 1) | 1);
+                p += 4;
+            } else {
+                PrefixVarint.writeOverlong2Byte(dst, p + 3, n);
+                p += 5;
+            }
+            if (l8 instanceof com.omnibuf.wire.IntArrayList il) {
+                int[] raw = il.rawArray();
+                for (int i = 0; i < n; i++) {
+                    p = PrefixVarint.writeUint32(dst, p, raw[i]);
+                }
+            } else {
+                for (int i = 0; i < n; i++) {
+                    Integer v = l8.get(i);
+                    p = PrefixVarint.writeUint32(dst, p, v == null ? 0 : v);
+                }
+            }
+            PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));
+        }
+        {
+            com.omnibuf.pb.bench.OmniBufLocation sub = msg.location;
+            if (sub != null) {
+                if (p + 12 > 16_383) { return -1; }
+                dst[p++] = (byte) 0x72;
+                dst[p++] = (byte) 0x2;
+                int lenPos = p;
+                p = com.omnibuf.pb.bench.LocationOmniBuf.encodeInto(dst, p + 2, sub);
+                if (p < 0) { return -1; }
+                PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));
+            }
+        }
+        {
+            var l10 = msg.neighbors;
+            int n = l10 == null ? 0 : l10.size();
+            if (n > 16_383 || p + 16 > 16_383) { return -1; }
+            dst[p++] = (byte) 0xb6;
+            dst[p++] = (byte) 0x2;
+            int lenPos = p;
+            dst[p + 2] = (byte) WireType.WIRE_SUB_MSG;
+            if (n <= 127) {
+                dst[p + 3] = (byte) ((n << 1) | 1);
+                p += 4;
+            } else {
+                PrefixVarint.writeOverlong2Byte(dst, p + 3, n);
+                p += 5;
+            }
+            for (int i = 0; i < n; i++) {
+                com.omnibuf.pb.bench.OmniBufNeighbor elem = l10.get(i);
+                if (p + 2 > 16_383) { return -1; }
+                int elemLenPos = p;
+                p = elem != null ? com.omnibuf.pb.bench.NeighborOmniBuf.encodeInto(dst, p + 2, elem) : p + 2;
+                if (p < 0) { return -1; }
+                PrefixVarint.writeOverlong2Byte(dst, elemLenPos, p - (elemLenPos + 2));
+            }
+            PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));
+        }
+        dst[p++] = (byte) 0xc2;
+        dst[p++] = (byte) 0x2;
+        p = PrefixVarint.write(dst, p, msg.sequence);
+        return p <= 16_383 ? p : -1;
+    }
+
+    public static long estimateAsciiSizeLong(OmniBufPeerUpdate msg) {
+        if (msg == null) {
+            return 0L;
+        }
+        long size = 0L;
+        size += 1L + PrefixVarint.encodedLength32(msg.asn);
+        {
+            int sl = msg.routerId == null ? 0 : msg.routerId.length();
+            size += 1L + PrefixVarint.encodedLength32(sl) + (long) sl;
+        }
+        size += 1L;
+        size += 1L + PrefixVarint.encodedLength(msg.uptimeSec);
+        size += 1L + PrefixVarint.encodedLength32((msg.rssiDbm << 1) ^ (msg.rssiDbm >> 31));
+        size += 9L;
+        {
+            int sz = msg.tags == null ? 0 : msg.tags.size();
+            long body = 1L + PrefixVarint.encodedLength32(sz);
+            for (int i = 0; i < sz; i++) {
+                String s = msg.tags.get(i);
+                int sl = s == null ? 0 : s.length();
+                body += PrefixVarint.encodedLength32(sl) + (long) sl;
+            }
+            size += 1L + PrefixVarint.containerHeaderLength(body) + body;
+        }
+        {
+            int sz = msg.prefixes == null ? 0 : msg.prefixes.size();
+            long body = 1L + PrefixVarint.encodedLength32(sz);
+            if (msg.prefixes instanceof com.omnibuf.wire.IntArrayList il) {
+                int[] raw = il.rawArray();
+                for (int i = 0; i < sz; i++) {
+                    body += PrefixVarint.encodedLength32(raw[i]);
+                }
+            } else {
+                for (int i = 0; i < sz; i++) {
+                    Integer v = msg.prefixes.get(i);
+                    body += PrefixVarint.encodedLength32(v == null ? 0 : v);
+                }
+            }
+            size += 2L + PrefixVarint.containerHeaderLength(body) + body;
+        }
+        if (msg.location != null) {
+            long sb = com.omnibuf.pb.bench.LocationOmniBuf.estimateAsciiSizeLong(msg.location);
+            size += 2L + PrefixVarint.containerHeaderLength(sb) + sb;
+        }
+        {
+            int sz = msg.neighbors == null ? 0 : msg.neighbors.size();
+            long body = 1L + PrefixVarint.encodedLength32(sz);
+            for (int i = 0; i < sz; i++) {
+                long eb = com.omnibuf.pb.bench.NeighborOmniBuf.estimateAsciiSizeLong(msg.neighbors.get(i));
+                body += PrefixVarint.containerHeaderLength(eb) + eb;
+            }
+            size += 2L + PrefixVarint.containerHeaderLength(body) + body;
+        }
+        size += 2L + PrefixVarint.encodedLength(msg.sequence);
+        return size;
     }
 
     public static final int MIN_ENCODED_BYTES = 38;
@@ -230,7 +428,7 @@ public final class PeerUpdateOmniBuf {
 
     public static void encode(com.omnibuf.wire.OmniBufEncoder enc, OmniBufPeerUpdate msg, boolean deterministic) {
         {
-            byte[] dst = enc.ensureFree(10);
+            byte[] dst = enc.ensureFree(1 + PrefixVarint.encodedLength32(msg.asn));
             int p = enc.rawPosition();
             dst[p++] = (byte) 0x21;
             p = PrefixVarint.write(dst, p, Integer.toUnsignedLong(msg.asn));
@@ -238,7 +436,7 @@ public final class PeerUpdateOmniBuf {
         }
         enc.writeString1BTag((byte) 0x55, msg.routerId);
         {
-            byte[] dst = enc.ensureFree(30);
+            byte[] dst = enc.ensureFree(12 + PrefixVarint.encodedLength(msg.uptimeSec) + PrefixVarint.encodedLength32((msg.rssiDbm << 1) ^ (msg.rssiDbm >> 31)));
             int p = enc.rawPosition();
             dst[p++] = msg.active ? (byte) 0x67 : (byte) 0x65;
             dst[p++] = (byte) 0x81;
@@ -298,17 +496,27 @@ public final class PeerUpdateOmniBuf {
             enc.endContainerAt(arrPos);
         }
         {
-            byte[] dst = enc.ensureFree(11);
+            byte[] dst = enc.ensureFree(2 + PrefixVarint.encodedLength(msg.sequence));
             int p = enc.rawPosition();
-            PrefixVarint.setShortLE(dst, p, (short) 0x2c2);
-            p += 2;
+            dst[p++] = (byte) 0xc2;
+            dst[p++] = (byte) 0x2;
             p = PrefixVarint.write(dst, p, msg.sequence);
             enc.setRawPosition(p);
         }
     }
 
     public static OmniBufPeerUpdate unmarshal(byte[] data) {
-        return unmarshal(data, UnmarshalOptions.DEFAULT);
+        if (data == null) {
+            throw new com.omnibuf.OmniBufException("omnibuf: null packet buffer");
+        }
+        if (data.length > UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES) {
+            throw new com.omnibuf.OmniBufException(
+                "omnibuf: packet length " + data.length + " exceeds maxMessageBytes (" + UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES + ")"
+            );
+        }
+        OmniBufPeerUpdate out = new OmniBufPeerUpdate();
+        decodeSlice(data, 0, data.length, out, 0, UnmarshalOptions.DEFAULT_MAX_NESTING_DEPTH, UnmarshalOptions.DEFAULT_MAX_COLLECTION_ELEMENTS);
+        return out;
     }
 
     public static OmniBufPeerUpdate unmarshal(byte[] data, UnmarshalOptions options) {
@@ -386,13 +594,13 @@ public final class PeerUpdateOmniBuf {
                 int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                 if ((vb0 & 1) != 0) {
                     v = vb0 >>> 1;
-                    pos += 1;
+                    pos++;
                 } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                    v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                    v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                     pos += 2;
                 } else {
                     v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                    pos += (vb0 == 0 ? 9 : 4);
+                    pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                 }
             }
             target.asn = (int) v;
@@ -401,9 +609,8 @@ public final class PeerUpdateOmniBuf {
             pos++;
             {
                 long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                int ss = (int) (sp >>> 32);
                 pos = (int) sp;
-                target.routerId = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                target.routerId = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
             }
         }
         if (pos < lim && (buf[pos] | 2) == (byte) 0x67) {
@@ -416,13 +623,13 @@ public final class PeerUpdateOmniBuf {
                 int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                 if ((vb0 & 1) != 0) {
                     v = vb0 >>> 1;
-                    pos += 1;
+                    pos++;
                 } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                    v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                    v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                     pos += 2;
                 } else {
                     v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                    pos += (vb0 == 0 ? 9 : 4);
+                    pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                 }
             }
             target.uptimeSec = v;
@@ -434,13 +641,13 @@ public final class PeerUpdateOmniBuf {
                 int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                 if ((vb0 & 1) != 0) {
                     v = vb0 >>> 1;
-                    pos += 1;
+                    pos++;
                 } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                    v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                    v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                     pos += 2;
                 } else {
                     v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                    pos += (vb0 == 0 ? 9 : 4);
+                    pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                 }
             }
             target.rssiDbm = PrefixVarint.decodeZigZag32(v);
@@ -450,42 +657,12 @@ public final class PeerUpdateOmniBuf {
             pos += 9;
         }
         if (pos < lim && buf[pos] == (byte) 0xfb) {
-            pos++;
-            long pk_arrStart = com.omnibuf.wire.OmniBufDecoder.readLengthSpanMin2(buf, pos, lim);
-            int arrStart = (int) (pk_arrStart >>> 32);
-            int arrEnd = (int) pk_arrStart;
-            pos = arrEnd;
-            long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, WireType.WIRE_STRING, depth, maxDepth, maxElems);
-            int ap = (int) (arrHdr >>> 32);
-            int count = (int) arrHdr;
-            var list = target.ensureTags(count);
-            if ((long) list.size() + count > maxElems) {
-                com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();
-            }
-            ap = com.omnibuf.wire.OmniBufDecoder.readStringSliceInto(buf, ap, arrEnd, list, count);
-            if (ap != arrEnd) {
-                com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();
-            }
+            pos = decodeRep_7(buf, pos + 1, lim, target, depth, maxDepth, maxElems);
         }
-        if (lim - pos >= 2 && PrefixVarint.getShortLE(buf, pos) == (short) 0x236) {
-            pos += 2;
-            long pk_arrStart = com.omnibuf.wire.OmniBufDecoder.readLengthSpanMin2(buf, pos, lim);
-            int arrStart = (int) (pk_arrStart >>> 32);
-            int arrEnd = (int) pk_arrStart;
-            pos = arrEnd;
-            long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, WireType.WIRE_UINT, depth, maxDepth, maxElems);
-            int ap = (int) (arrHdr >>> 32);
-            int count = (int) arrHdr;
-            var list = target.ensurePrefixes(count);
-            if ((long) list.size() + count > maxElems) {
-                com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();
-            }
-            ap = com.omnibuf.wire.OmniBufDecoder.readUint32SliceInto(buf, ap, arrEnd, list, count);
-            if (ap != arrEnd) {
-                com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();
-            }
+        if (lim - pos >= 2 && buf[pos] == (byte) 0x36 && buf[pos + 1] == (byte) 0x2) {
+            pos = decodeRep_8(buf, pos + 2, lim, target, depth, maxDepth, maxElems);
         }
-        if (lim - pos >= 2 && PrefixVarint.getShortLE(buf, pos) == (short) 0x272) {
+        if (lim - pos >= 2 && buf[pos] == (byte) 0x72 && buf[pos + 1] == (byte) 0x2) {
             pos += 2;
             long pk_subStart = com.omnibuf.wire.OmniBufDecoder.readSubMsgSpan(buf, pos, lim);
             int subStart = (int) (pk_subStart >>> 32);
@@ -498,46 +675,23 @@ public final class PeerUpdateOmniBuf {
             }
             com.omnibuf.pb.bench.LocationOmniBuf.decodeSlice(buf, subStart, subEnd, sub, depth + 1, maxDepth, maxElems);
         }
-        if (lim - pos >= 2 && PrefixVarint.getShortLE(buf, pos) == (short) 0x2b6) {
-            pos += 2;
-            long pk_arrStart = com.omnibuf.wire.OmniBufDecoder.readLengthSpanMin2(buf, pos, lim);
-            int arrStart = (int) (pk_arrStart >>> 32);
-            int arrEnd = (int) pk_arrStart;
-            pos = arrEnd;
-            long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, WireType.WIRE_SUB_MSG, depth, maxDepth, maxElems);
-            int ap = (int) (arrHdr >>> 32);
-            int count = (int) arrHdr;
-            var list = target.ensureNeighbors(count);
-            if ((long) list.size() + count > maxElems) {
-                com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();
-            }
-            for (int i = 0; i < count; i++) {
-                long pk_es = com.omnibuf.wire.OmniBufDecoder.readSubMsgSpan(buf, ap, arrEnd);
-                int es = (int) (pk_es >>> 32);
-                int ee = (int) pk_es;
-                ap = ee;
-                com.omnibuf.pb.bench.OmniBufNeighbor elem = new com.omnibuf.pb.bench.OmniBufNeighbor();
-                com.omnibuf.pb.bench.NeighborOmniBuf.decodeSlice(buf, es, ee, elem, depth + 2, maxDepth, maxElems);
-                list.add(elem);
-            }
-            if (ap != arrEnd) {
-                com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();
-            }
+        if (lim - pos >= 2 && buf[pos] == (byte) 0xb6 && buf[pos + 1] == (byte) 0x2) {
+            pos = decodeRep_10(buf, pos + 2, lim, target, depth, maxDepth, maxElems);
         }
-        if (lim - pos >= 2 && PrefixVarint.getShortLE(buf, pos) == (short) 0x2c2) {
+        if (lim - pos >= 2 && buf[pos] == (byte) 0xc2 && buf[pos + 1] == (byte) 0x2) {
             pos += 2;
             long v;
             {
                 int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                 if ((vb0 & 1) != 0) {
                     v = vb0 >>> 1;
-                    pos += 1;
+                    pos++;
                 } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                    v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                    v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                     pos += 2;
                 } else {
                     v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                    pos += (vb0 == 0 ? 9 : 4);
+                    pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                 }
             }
             target.sequence = v;
@@ -545,6 +699,74 @@ public final class PeerUpdateOmniBuf {
         if (pos < lim) {
             decodeSliceSlow(buf, pos, lim, target, depth, maxDepth, maxElems);
         }
+    }
+
+    private static int decodeRep_7(
+            byte[] buf, int pos, int lim, OmniBufPeerUpdate target, int depth, int maxDepth, int maxElems) {
+        long pk_arrStart = com.omnibuf.wire.OmniBufDecoder.readLengthSpanMin2(buf, pos, lim);
+        int arrStart = (int) (pk_arrStart >>> 32);
+        int arrEnd = (int) pk_arrStart;
+        pos = arrEnd;
+        long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, WireType.WIRE_STRING, depth, maxDepth, maxElems);
+        int ap = (int) (arrHdr >>> 32);
+        int count = (int) arrHdr;
+        var list = target.ensureTags(count);
+        if ((long) list.size() + count > maxElems) {
+            com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();
+        }
+        ap = com.omnibuf.wire.OmniBufDecoder.readStringSliceInto(buf, ap, arrEnd, list, count);
+        if (ap != arrEnd) {
+            com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();
+        }
+        return pos;
+    }
+
+    private static int decodeRep_8(
+            byte[] buf, int pos, int lim, OmniBufPeerUpdate target, int depth, int maxDepth, int maxElems) {
+        long pk_arrStart = com.omnibuf.wire.OmniBufDecoder.readLengthSpanMin2(buf, pos, lim);
+        int arrStart = (int) (pk_arrStart >>> 32);
+        int arrEnd = (int) pk_arrStart;
+        pos = arrEnd;
+        long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, WireType.WIRE_UINT, depth, maxDepth, maxElems);
+        int ap = (int) (arrHdr >>> 32);
+        int count = (int) arrHdr;
+        var list = target.ensurePrefixes(count);
+        if ((long) list.size() + count > maxElems) {
+            com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();
+        }
+        ap = com.omnibuf.wire.OmniBufDecoder.readUint32SliceInto(buf, ap, arrEnd, list, count);
+        if (ap != arrEnd) {
+            com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();
+        }
+        return pos;
+    }
+
+    private static int decodeRep_10(
+            byte[] buf, int pos, int lim, OmniBufPeerUpdate target, int depth, int maxDepth, int maxElems) {
+        long pk_arrStart = com.omnibuf.wire.OmniBufDecoder.readLengthSpanMin2(buf, pos, lim);
+        int arrStart = (int) (pk_arrStart >>> 32);
+        int arrEnd = (int) pk_arrStart;
+        pos = arrEnd;
+        long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, WireType.WIRE_SUB_MSG, depth, maxDepth, maxElems);
+        int ap = (int) (arrHdr >>> 32);
+        int count = (int) arrHdr;
+        var list = target.ensureNeighbors(count);
+        if ((long) list.size() + count > maxElems) {
+            com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();
+        }
+        for (int i = 0; i < count; i++) {
+            long pk_es = com.omnibuf.wire.OmniBufDecoder.readSubMsgSpan(buf, ap, arrEnd);
+            int es = (int) (pk_es >>> 32);
+            int ee = (int) pk_es;
+            ap = ee;
+            com.omnibuf.pb.bench.OmniBufNeighbor elem = new com.omnibuf.pb.bench.OmniBufNeighbor();
+            com.omnibuf.pb.bench.NeighborOmniBuf.decodeSlice(buf, es, ee, elem, depth + 2, maxDepth, maxElems);
+            list.add(elem);
+        }
+        if (ap != arrEnd) {
+            com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();
+        }
+        return pos;
     }
 
     private static void decodeSliceSlow(
@@ -577,13 +799,13 @@ public final class PeerUpdateOmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.asn = (int) v;
@@ -595,9 +817,8 @@ public final class PeerUpdateOmniBuf {
                     if (wt == WireType.WIRE_STRING) {
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.routerId = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.routerId = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
@@ -617,13 +838,13 @@ public final class PeerUpdateOmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.uptimeSec = v;
@@ -638,13 +859,13 @@ public final class PeerUpdateOmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.rssiDbm = PrefixVarint.decodeZigZag32(v);
@@ -667,42 +888,14 @@ public final class PeerUpdateOmniBuf {
                     if (wt != WireType.WIRE_ARRAY) {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
                     } else {
-                        long pk_arrStart = com.omnibuf.wire.OmniBufDecoder.readLengthSpanMin2(buf, pos, lim);
-                        int arrStart = (int) (pk_arrStart >>> 32);
-                        int arrEnd = (int) pk_arrStart;
-                        pos = arrEnd;
-                        long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, WireType.WIRE_STRING, depth, maxDepth, maxElems);
-                        int ap = (int) (arrHdr >>> 32);
-                        int count = (int) arrHdr;
-                        var list = target.ensureTags(count);
-                        if ((long) list.size() + count > maxElems) {
-                            com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();
-                        }
-                        ap = com.omnibuf.wire.OmniBufDecoder.readStringSliceInto(buf, ap, arrEnd, list, count);
-                        if (ap != arrEnd) {
-                            com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();
-                        }
+                        pos = decodeRep_7(buf, pos, lim, target, depth, maxDepth, maxElems);
                     }
                 }
                 case 8 -> {
                     if (wt != WireType.WIRE_ARRAY) {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
                     } else {
-                        long pk_arrStart = com.omnibuf.wire.OmniBufDecoder.readLengthSpanMin2(buf, pos, lim);
-                        int arrStart = (int) (pk_arrStart >>> 32);
-                        int arrEnd = (int) pk_arrStart;
-                        pos = arrEnd;
-                        long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, WireType.WIRE_UINT, depth, maxDepth, maxElems);
-                        int ap = (int) (arrHdr >>> 32);
-                        int count = (int) arrHdr;
-                        var list = target.ensurePrefixes(count);
-                        if ((long) list.size() + count > maxElems) {
-                            com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();
-                        }
-                        ap = com.omnibuf.wire.OmniBufDecoder.readUint32SliceInto(buf, ap, arrEnd, list, count);
-                        if (ap != arrEnd) {
-                            com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();
-                        }
+                        pos = decodeRep_8(buf, pos, lim, target, depth, maxDepth, maxElems);
                     }
                 }
                 case 9 -> {
@@ -725,29 +918,7 @@ public final class PeerUpdateOmniBuf {
                     if (wt != WireType.WIRE_ARRAY) {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
                     } else {
-                        long pk_arrStart = com.omnibuf.wire.OmniBufDecoder.readLengthSpanMin2(buf, pos, lim);
-                        int arrStart = (int) (pk_arrStart >>> 32);
-                        int arrEnd = (int) pk_arrStart;
-                        pos = arrEnd;
-                        long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, WireType.WIRE_SUB_MSG, depth, maxDepth, maxElems);
-                        int ap = (int) (arrHdr >>> 32);
-                        int count = (int) arrHdr;
-                        var list = target.ensureNeighbors(count);
-                        if ((long) list.size() + count > maxElems) {
-                            com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();
-                        }
-                        for (int i = 0; i < count; i++) {
-                            long pk_es = com.omnibuf.wire.OmniBufDecoder.readSubMsgSpan(buf, ap, arrEnd);
-                            int es = (int) (pk_es >>> 32);
-                            int ee = (int) pk_es;
-                            ap = ee;
-                            com.omnibuf.pb.bench.OmniBufNeighbor elem = new com.omnibuf.pb.bench.OmniBufNeighbor();
-                            com.omnibuf.pb.bench.NeighborOmniBuf.decodeSlice(buf, es, ee, elem, depth + 2, maxDepth, maxElems);
-                            list.add(elem);
-                        }
-                        if (ap != arrEnd) {
-                            com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();
-                        }
+                        pos = decodeRep_10(buf, pos, lim, target, depth, maxDepth, maxElems);
                     }
                 }
                 case 11 -> {
@@ -757,13 +928,13 @@ public final class PeerUpdateOmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.sequence = v;

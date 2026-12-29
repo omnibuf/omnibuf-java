@@ -280,7 +280,7 @@ public final class TestEditions2023OmniBuf {
             enc.writeSint32(6, msg.status);
         }
         {
-            byte[] dst = enc.ensureFree(12);
+            byte[] dst = enc.ensureFree(3 + PrefixVarint.encodedLength32((msg.implicitCount << 1) ^ (msg.implicitCount >> 31)));
             int p = enc.rawPosition();
             dst[p++] = (byte) 0xe3;
             p = PrefixVarint.write(dst, p, PrefixVarint.encodeZigZag32(msg.implicitCount));
@@ -342,7 +342,17 @@ public final class TestEditions2023OmniBuf {
     }
 
     public static OmniBufTestEditions2023 unmarshal(byte[] data) {
-        return unmarshal(data, UnmarshalOptions.DEFAULT);
+        if (data == null) {
+            throw new com.omnibuf.OmniBufException("omnibuf: null packet buffer");
+        }
+        if (data.length > UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES) {
+            throw new com.omnibuf.OmniBufException(
+                "omnibuf: packet length " + data.length + " exceeds maxMessageBytes (" + UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES + ")"
+            );
+        }
+        OmniBufTestEditions2023 out = new OmniBufTestEditions2023();
+        decodeSlice(data, 0, data.length, out, 0, UnmarshalOptions.DEFAULT_MAX_NESTING_DEPTH, UnmarshalOptions.DEFAULT_MAX_COLLECTION_ELEMENTS);
+        return out;
     }
 
     public static OmniBufTestEditions2023 unmarshal(byte[] data, UnmarshalOptions options) {
@@ -442,13 +452,13 @@ public final class TestEditions2023OmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.explicitInt = PrefixVarint.decodeZigZag32(v);
@@ -469,9 +479,8 @@ public final class TestEditions2023OmniBuf {
                         target.has_explicitString = true;
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.explicitString = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.explicitString = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
@@ -509,13 +518,13 @@ public final class TestEditions2023OmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.status = PrefixVarint.decodeZigZag32(v);
@@ -530,13 +539,13 @@ public final class TestEditions2023OmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.implicitCount = PrefixVarint.decodeZigZag32(v);
@@ -656,13 +665,13 @@ public final class TestEditions2023OmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.choiceInt = PrefixVarint.decodeZigZag32(v);
@@ -675,9 +684,8 @@ public final class TestEditions2023OmniBuf {
                         target.prepareChoice(15);
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.choiceText = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.choiceText = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);

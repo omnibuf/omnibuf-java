@@ -67,7 +67,7 @@ public final class OmniBufEditions2023Child {
     }
 
     public byte[] marshal() {
-        return Editions2023ChildOmniBuf.marshal(this, MarshalOptions.DEFAULT);
+        return Editions2023ChildOmniBuf.marshal(this);
     }
 
     public byte[] marshal(MarshalOptions options) {

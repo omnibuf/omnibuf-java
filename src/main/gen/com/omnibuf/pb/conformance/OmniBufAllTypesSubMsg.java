@@ -63,7 +63,7 @@ public final class OmniBufAllTypesSubMsg {
     }
 
     public byte[] marshal() {
-        return AllTypesSubMsgOmniBuf.marshal(this, MarshalOptions.DEFAULT);
+        return AllTypesSubMsgOmniBuf.marshal(this);
     }
 
     public byte[] marshal(MarshalOptions options) {

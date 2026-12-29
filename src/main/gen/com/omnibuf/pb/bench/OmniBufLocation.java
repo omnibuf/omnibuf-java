@@ -85,7 +85,7 @@ public final class OmniBufLocation {
     }
 
     public byte[] marshal() {
-        return LocationOmniBuf.marshal(this, MarshalOptions.DEFAULT);
+        return LocationOmniBuf.marshal(this);
     }
 
     public byte[] marshal(MarshalOptions options) {

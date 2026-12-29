@@ -686,6 +686,184 @@ public final class BenchmarkMain {
         }
     }
 
+    // Lightweight anti-DCE digest helpers for the timed decode loop: touches every field and
+    // forces materialization of every decoded String without adding per-character hashing overhead.
+    private static long touchString(String s) {
+        if (s == null) {
+            return 0L;
+        }
+        int n = s.length();
+        return n == 0 ? 0L : (n + s.charAt(0));
+    }
+
+    private static long digestGenerated(OmniBufPeerUpdate m) {
+        long h = Integer.toUnsignedLong(m.getAsn())
+            + touchString(m.getRouterId())
+            + (m.getActive() ? 1L : 0L)
+            + m.getUptimeSec()
+            + m.getRssiDbm()
+            + Double.doubleToRawLongBits(m.getCpuLoad())
+            + m.getSequence();
+        List<String> tags = m.getTags();
+        for (int i = 0, n = tags.size(); i < n; i++) {
+            h += touchString(tags.get(i));
+        }
+        List<Integer> prefs = m.getPrefixes();
+        for (int i = 0, n = prefs.size(); i < n; i++) {
+            h += Integer.toUnsignedLong(prefs.get(i));
+        }
+        OmniBufLocation loc = m.getLocation();
+        if (loc != null) {
+            h += touchString(loc.getRegion())
+                + touchString(loc.getDatacenter())
+                + touchString(loc.getCity())
+                + Integer.toUnsignedLong(loc.getRack())
+                + Float.floatToRawIntBits(loc.getLatitude())
+                + Float.floatToRawIntBits(loc.getLongitude());
+        }
+        List<OmniBufNeighbor> neighs = m.getNeighbors();
+        for (int i = 0, n = neighs.size(); i < n; i++) {
+            OmniBufNeighbor nb = neighs.get(i);
+            h += Integer.toUnsignedLong(nb.getPeerAsn())
+                + touchString(nb.getRouter())
+                + Integer.toUnsignedLong(nb.getLatencyUs())
+                + (nb.getEstablished() ? 1L : 0L);
+        }
+        return h;
+    }
+
+    private static long digestAnnotated(AnnotatedPeerUpdate m) {
+        long h = Integer.toUnsignedLong(m.asn)
+            + touchString(m.routerId)
+            + (m.active ? 1L : 0L)
+            + m.uptimeSec
+            + m.rssiDbm
+            + Double.doubleToRawLongBits(m.cpuLoad)
+            + m.sequence;
+        for (int i = 0, n = m.tags.size(); i < n; i++) {
+            h += touchString(m.tags.get(i));
+        }
+        for (int i = 0, n = m.prefixes.size(); i < n; i++) {
+            h += Integer.toUnsignedLong(m.prefixes.get(i));
+        }
+        AnnotatedLocation loc = m.location;
+        if (loc != null) {
+            h += touchString(loc.region())
+                + touchString(loc.datacenter())
+                + touchString(loc.city())
+                + Integer.toUnsignedLong(loc.rack())
+                + Float.floatToRawIntBits(loc.latitude())
+                + Float.floatToRawIntBits(loc.longitude());
+        }
+        for (int i = 0, n = m.neighbors.size(); i < n; i++) {
+            AnnotatedNeighbor nb = m.neighbors.get(i);
+            h += Integer.toUnsignedLong(nb.peerAsn())
+                + touchString(nb.router())
+                + Integer.toUnsignedLong(nb.latencyUs())
+                + (nb.established() ? 1L : 0L);
+        }
+        return h;
+    }
+
+    private static long digestProtobuf(PeerUpdate m) {
+        long h = Integer.toUnsignedLong(m.getAsn())
+            + touchString(m.getRouterId())
+            + (m.getActive() ? 1L : 0L)
+            + m.getUptimeSec()
+            + m.getRssiDbm()
+            + Double.doubleToRawLongBits(m.getCpuLoad())
+            + m.getSequence();
+        for (int i = 0, n = m.getTagsCount(); i < n; i++) {
+            h += touchString(m.getTags(i));
+        }
+        for (int i = 0, n = m.getPrefixesCount(); i < n; i++) {
+            h += Integer.toUnsignedLong(m.getPrefixes(i));
+        }
+        if (m.hasLocation()) {
+            Location loc = m.getLocation();
+            h += touchString(loc.getRegion())
+                + touchString(loc.getDatacenter())
+                + touchString(loc.getCity())
+                + Integer.toUnsignedLong(loc.getRack())
+                + Float.floatToRawIntBits(loc.getLatitude())
+                + Float.floatToRawIntBits(loc.getLongitude());
+        }
+        for (int i = 0, n = m.getNeighborsCount(); i < n; i++) {
+            Neighbor nb = m.getNeighbors(i);
+            h += Integer.toUnsignedLong(nb.getPeerAsn())
+                + touchString(nb.getRouter())
+                + Integer.toUnsignedLong(nb.getLatencyUs())
+                + (nb.getEstablished() ? 1L : 0L);
+        }
+        return h;
+    }
+
+    private static long digestFlatBuffers(FlatPeerUpdate m) {
+        long h = Integer.toUnsignedLong(m.asn)
+            + touchString(m.routerId)
+            + (m.active ? 1L : 0L)
+            + m.uptimeSec
+            + m.rssiDbm
+            + Double.doubleToRawLongBits(m.cpuLoad)
+            + m.sequence;
+        for (int i = 0, n = m.tags.size(); i < n; i++) {
+            h += touchString(m.tags.get(i));
+        }
+        for (int i = 0, n = m.prefixes.size(); i < n; i++) {
+            h += Integer.toUnsignedLong(m.prefixes.get(i));
+        }
+        FlatLocation loc = m.location;
+        if (loc != null) {
+            h += touchString(loc.region)
+                + touchString(loc.datacenter)
+                + touchString(loc.city)
+                + Integer.toUnsignedLong(loc.rack)
+                + Float.floatToRawIntBits(loc.latitude)
+                + Float.floatToRawIntBits(loc.longitude);
+        }
+        for (int i = 0, n = m.neighbors.size(); i < n; i++) {
+            FlatNeighbor nb = m.neighbors.get(i);
+            h += Integer.toUnsignedLong(nb.peerAsn)
+                + touchString(nb.router)
+                + Integer.toUnsignedLong(nb.latencyUs)
+                + (nb.established ? 1L : 0L);
+        }
+        return h;
+    }
+
+    private static long digestJackson(JacksonPeerUpdate m) {
+        long h = (m.asn & 0xFFFF_FFFFL)
+            + touchString(m.routerId)
+            + (m.active ? 1L : 0L)
+            + m.uptimeSec
+            + m.rssiDbm
+            + Double.doubleToRawLongBits(m.cpuLoad)
+            + m.sequence;
+        for (int i = 0, n = m.tags.size(); i < n; i++) {
+            h += touchString(m.tags.get(i));
+        }
+        for (int i = 0, n = m.prefixes.size(); i < n; i++) {
+            h += (m.prefixes.get(i) & 0xFFFF_FFFFL);
+        }
+        JacksonLocation loc = m.location;
+        if (loc != null) {
+            h += touchString(loc.region)
+                + touchString(loc.datacenter)
+                + touchString(loc.city)
+                + (loc.rack & 0xFFFF_FFFFL)
+                + Float.floatToRawIntBits(loc.latitude)
+                + Float.floatToRawIntBits(loc.longitude);
+        }
+        for (int i = 0, n = m.neighbors.size(); i < n; i++) {
+            JacksonNeighbor nb = m.neighbors.get(i);
+            h += (nb.peerAsn & 0xFFFF_FFFFL)
+                + touchString(nb.router)
+                + (nb.latencyUs & 0xFFFF_FFFFL)
+                + (nb.established ? 1L : 0L);
+        }
+        return h;
+    }
+
     // ========================================================================
     // Benchmark JSON Output Schema (matching testdata/benchmarks.json)
     // ========================================================================
@@ -1469,7 +1647,7 @@ public final class BenchmarkMain {
         );
         printCategoryTable(encodeCat);
 
-        // 2. Full Message Decode Speed (all 11 fields consumed via checksum into SINK)
+        // 2. Full Message Decode Speed (all 11 fields read into lightweight digest; full checksum verified upfront)
         List<BenchmarkResultEntry> decodeResults = sortResults(List.of(
             runBenchmark(
                 "OmniBuf (Generated)",
@@ -1477,7 +1655,7 @@ public final class BenchmarkMain {
                 true,
                 true,
                 smokeMode,
-                () -> checksumGenerated(PeerUpdateOmniBuf.unmarshal(omnibufBytes))
+                () -> digestGenerated(PeerUpdateOmniBuf.unmarshal(omnibufBytes))
             ),
             runBenchmark(
                 "OmniBuf (@OmniBufField)",
@@ -1485,7 +1663,7 @@ public final class BenchmarkMain {
                 true,
                 false,
                 smokeMode,
-                () -> checksumAnnotated(OmniBufMapper.unmarshal(annotatedBytes, AnnotatedPeerUpdate.class))
+                () -> digestAnnotated(OmniBufMapper.unmarshal(annotatedBytes, AnnotatedPeerUpdate.class))
             ),
             runBenchmark(
                 "OmniBuf (Protobuf)",
@@ -1493,7 +1671,7 @@ public final class BenchmarkMain {
                 true,
                 false,
                 smokeMode,
-                () -> checksumProtobuf(OmniBufProtobuf.unmarshal(omniProtoBytes, PeerUpdate.getDefaultInstance()))
+                () -> digestProtobuf(OmniBufProtobuf.unmarshal(omniProtoBytes, PeerUpdate.getDefaultInstance()))
             ),
             runBenchmark(
                 "Protobuf (protobuf-java)",
@@ -1503,7 +1681,7 @@ public final class BenchmarkMain {
                 smokeMode,
                 () -> {
                     try {
-                        return checksumProtobuf(PeerUpdate.parseFrom(protoBytes));
+                        return digestProtobuf(PeerUpdate.parseFrom(protoBytes));
                     } catch (Exception e) {
                         throw new RuntimeException(e);
                     }
@@ -1515,7 +1693,7 @@ public final class BenchmarkMain {
                 false,
                 false,
                 smokeMode,
-                () -> checksumFlatBuffers(decodeFlatBuffers(flatBytes))
+                () -> digestFlatBuffers(decodeFlatBuffers(flatBytes))
             ),
             runBenchmark(
                 "MessagePack (Jackson)",
@@ -1525,7 +1703,7 @@ public final class BenchmarkMain {
                 smokeMode,
                 () -> {
                     try {
-                        return checksumJackson(msgpackMapper.readValue(msgpackBytes, JacksonPeerUpdate.class));
+                        return digestJackson(msgpackMapper.readValue(msgpackBytes, JacksonPeerUpdate.class));
                     } catch (Exception e) {
                         throw new RuntimeException(e);
                     }
@@ -1539,7 +1717,7 @@ public final class BenchmarkMain {
                 smokeMode,
                 () -> {
                     try {
-                        return checksumJackson(jsonMapper.readValue(jsonBytes, JacksonPeerUpdate.class));
+                        return digestJackson(jsonMapper.readValue(jsonBytes, JacksonPeerUpdate.class));
                     } catch (Exception e) {
                         throw new RuntimeException(e);
                     }

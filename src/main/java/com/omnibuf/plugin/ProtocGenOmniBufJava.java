@@ -250,6 +250,7 @@ public final class ProtocGenOmniBufJava {
                 );
             }
 
+            Map<String, Integer> directDepthMemo = new HashMap<>();
             for (MessageInfo info : targetMessages) {
                 ResolvedMessage resolved = resolvedCache.get(info.protoFullName());
                 String dirPrefix = info.javaPackage().isEmpty()
@@ -265,7 +266,13 @@ public final class ProtocGenOmniBufJava {
                 resp.addFile(
                     CodeGeneratorResponse.File.newBuilder()
                         .setName(dirPrefix + info.codecClass() + ".java")
-                        .setContent(emitCodecFile(info.sourceFileName(), resolved))
+                        .setContent(emitCodecFile(
+                            info.sourceFileName(),
+                            resolved,
+                            targetFiles,
+                            resolvedCache,
+                            directDepthMemo
+                        ))
                         .build()
                 );
                 resp.addFile(
@@ -1051,13 +1058,17 @@ public final class ProtocGenOmniBufJava {
                     sb.append("    }\n\n");
 
                     sb.append("    IntArrayList ensure").append(f.pascalName()).append("(int minCap) {\n");
-                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
-                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
-                    sb.append("        if (cur == null) {\n");
-                    sb.append("            IntArrayList il = new IntArrayList(cap);\n");
+                    sb.append("        if (this.").append(f.camelName()).append(" == null) {\n");
+                    sb.append("            IntArrayList il = new IntArrayList(Math.min(minCap, 65_536));\n");
                     sb.append("            this.").append(f.camelName()).append(" = il;\n");
                     sb.append("            return il;\n");
                     sb.append("        }\n");
+                    sb.append("        return ensure").append(f.pascalName()).append("Slow(minCap);\n");
+                    sb.append("    }\n\n");
+
+                    sb.append("    private IntArrayList ensure").append(f.pascalName()).append("Slow(int minCap) {\n");
+                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
+                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
                     sb.append("        if (cur instanceof IntArrayList il) {\n");
                     sb.append("            il.ensureAdditional(cap);\n");
                     sb.append("            return il;\n");
@@ -1076,13 +1087,17 @@ public final class ProtocGenOmniBufJava {
                     sb.append("    }\n\n");
 
                     sb.append("    LongArrayList ensure").append(f.pascalName()).append("(int minCap) {\n");
-                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
-                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
-                    sb.append("        if (cur == null) {\n");
-                    sb.append("            LongArrayList ll = new LongArrayList(cap);\n");
+                    sb.append("        if (this.").append(f.camelName()).append(" == null) {\n");
+                    sb.append("            LongArrayList ll = new LongArrayList(Math.min(minCap, 65_536));\n");
                     sb.append("            this.").append(f.camelName()).append(" = ll;\n");
                     sb.append("            return ll;\n");
                     sb.append("        }\n");
+                    sb.append("        return ensure").append(f.pascalName()).append("Slow(minCap);\n");
+                    sb.append("    }\n\n");
+
+                    sb.append("    private LongArrayList ensure").append(f.pascalName()).append("Slow(int minCap) {\n");
+                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
+                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
                     sb.append("        if (cur instanceof LongArrayList ll) {\n");
                     sb.append("            ll.ensureAdditional(cap);\n");
                     sb.append("            return ll;\n");
@@ -1101,13 +1116,17 @@ public final class ProtocGenOmniBufJava {
                     sb.append("    }\n\n");
 
                     sb.append("    FloatArrayList ensure").append(f.pascalName()).append("(int minCap) {\n");
-                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
-                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
-                    sb.append("        if (cur == null) {\n");
-                    sb.append("            FloatArrayList fl = new FloatArrayList(cap);\n");
+                    sb.append("        if (this.").append(f.camelName()).append(" == null) {\n");
+                    sb.append("            FloatArrayList fl = new FloatArrayList(Math.min(minCap, 65_536));\n");
                     sb.append("            this.").append(f.camelName()).append(" = fl;\n");
                     sb.append("            return fl;\n");
                     sb.append("        }\n");
+                    sb.append("        return ensure").append(f.pascalName()).append("Slow(minCap);\n");
+                    sb.append("    }\n\n");
+
+                    sb.append("    private FloatArrayList ensure").append(f.pascalName()).append("Slow(int minCap) {\n");
+                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
+                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
                     sb.append("        if (cur instanceof FloatArrayList fl) {\n");
                     sb.append("            fl.ensureAdditional(cap);\n");
                     sb.append("            return fl;\n");
@@ -1126,13 +1145,17 @@ public final class ProtocGenOmniBufJava {
                     sb.append("    }\n\n");
 
                     sb.append("    DoubleArrayList ensure").append(f.pascalName()).append("(int minCap) {\n");
-                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
-                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
-                    sb.append("        if (cur == null) {\n");
-                    sb.append("            DoubleArrayList dl = new DoubleArrayList(cap);\n");
+                    sb.append("        if (this.").append(f.camelName()).append(" == null) {\n");
+                    sb.append("            DoubleArrayList dl = new DoubleArrayList(Math.min(minCap, 65_536));\n");
                     sb.append("            this.").append(f.camelName()).append(" = dl;\n");
                     sb.append("            return dl;\n");
                     sb.append("        }\n");
+                    sb.append("        return ensure").append(f.pascalName()).append("Slow(minCap);\n");
+                    sb.append("    }\n\n");
+
+                    sb.append("    private DoubleArrayList ensure").append(f.pascalName()).append("Slow(int minCap) {\n");
+                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
+                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
                     sb.append("        if (cur instanceof DoubleArrayList dl) {\n");
                     sb.append("            dl.ensureAdditional(cap);\n");
                     sb.append("            return dl;\n");
@@ -1153,13 +1176,17 @@ public final class ProtocGenOmniBufJava {
                     sb.append("    }\n\n");
 
                     sb.append("    ").append(arrListType).append(" ensure").append(f.pascalName()).append("(int minCap) {\n");
-                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
-                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
-                    sb.append("        if (cur == null) {\n");
-                    sb.append("            ").append(arrListType).append(" al = new ArrayList<>(cap);\n");
+                    sb.append("        if (this.").append(f.camelName()).append(" == null) {\n");
+                    sb.append("            ").append(arrListType).append(" al = new ArrayList<>(Math.min(minCap, 65_536));\n");
                     sb.append("            this.").append(f.camelName()).append(" = al;\n");
                     sb.append("            return al;\n");
                     sb.append("        }\n");
+                    sb.append("        return ensure").append(f.pascalName()).append("Slow(minCap);\n");
+                    sb.append("    }\n\n");
+
+                    sb.append("    private ").append(arrListType).append(" ensure").append(f.pascalName()).append("Slow(int minCap) {\n");
+                    sb.append("        ").append(fType).append(" cur = this.").append(f.camelName()).append(";\n");
+                    sb.append("        int cap = Math.min(minCap, 65_536);\n");
                     sb.append("        if (cur instanceof ").append(arrListType).append(" al) {\n");
                     sb.append("            if (al.isEmpty() && cap > 10) {\n");
                     sb.append("                al.ensureCapacity(cap);\n");
@@ -1270,7 +1297,7 @@ public final class ProtocGenOmniBufJava {
         }
 
         sb.append("    public byte[] marshal() {\n");
-        sb.append("        return ").append(info.codecClass()).append(".marshal(this, MarshalOptions.DEFAULT);\n");
+        sb.append("        return ").append(info.codecClass()).append(".marshal(this);\n");
         sb.append("    }\n\n");
 
         sb.append("    public byte[] marshal(MarshalOptions options) {\n");
@@ -1534,9 +1561,78 @@ public final class ProtocGenOmniBufJava {
     // 2. Static Fast Codec (<Message>OmniBuf.java)
     // ========================================================================
 
-    private static String emitCodecFile(String sourceProto, ResolvedMessage resolved) {
+    private static int staticMaxDirectDepth(
+            String fullName,
+            Set<String> targetFiles,
+            Map<String, ResolvedMessage> resolvedCache,
+            Set<String> visiting,
+            Map<String, Integer> memo) {
+        Integer cached = memo.get(fullName);
+        if (cached != null) {
+            return cached;
+        }
+        if (!visiting.add(fullName)) {
+            return -1;
+        }
+        ResolvedMessage rm = resolvedCache.get(fullName);
+        if (rm == null || !targetFiles.contains(rm.info().sourceFileName())) {
+            visiting.remove(fullName);
+            memo.put(fullName, -1);
+            return -1;
+        }
+        int maxDepth = 0;
+        for (ResolvedField f : rm.fields()) {
+            if (f.isMap()) {
+                visiting.remove(fullName);
+                memo.put(fullName, -1);
+                return -1;
+            }
+            if (f.isRepeated()) {
+                if (f.subMessage() != null) {
+                    int subD = staticMaxDirectDepth(
+                        f.subMessage().protoFullName(), targetFiles, resolvedCache, visiting, memo
+                    );
+                    if (subD < 0 || subD + 2 > 16) {
+                        visiting.remove(fullName);
+                        memo.put(fullName, -1);
+                        return -1;
+                    }
+                    if (subD + 2 > maxDepth) {
+                        maxDepth = subD + 2;
+                    }
+                } else if (maxDepth < 1) {
+                    maxDepth = 1;
+                }
+            } else if (f.subMessage() != null) {
+                int subD = staticMaxDirectDepth(
+                    f.subMessage().protoFullName(), targetFiles, resolvedCache, visiting, memo
+                );
+                if (subD < 0 || subD + 1 > 16) {
+                    visiting.remove(fullName);
+                    memo.put(fullName, -1);
+                    return -1;
+                }
+                if (subD + 1 > maxDepth) {
+                    maxDepth = subD + 1;
+                }
+            }
+        }
+        visiting.remove(fullName);
+        memo.put(fullName, maxDepth);
+        return maxDepth;
+    }
+
+    private static String emitCodecFile(
+            String sourceProto,
+            ResolvedMessage resolved,
+            Set<String> targetFiles,
+            Map<String, ResolvedMessage> resolvedCache,
+            Map<String, Integer> directDepthMemo) {
         MessageInfo info = resolved.info();
         List<ResolvedField> fields = resolved.fields();
+        boolean useDirectEncode = staticMaxDirectDepth(
+            info.protoFullName(), targetFiles, resolvedCache, new HashSet<>(), directDepthMemo
+        ) >= 0;
 
         StringBuilder sb = new StringBuilder(4096);
         sb.append("// Generated by protoc-gen-omnibuf-java. DO NOT EDIT.\n");
@@ -1723,39 +1819,112 @@ public final class ProtocGenOmniBufJava {
         sb.append("        return b;\n");
         sb.append("    }\n\n");
 
-        sb.append("    public static byte[] marshal(").append(info.modelClass()).append(" msg) {\n");
-        sb.append("        return marshal(msg, MarshalOptions.DEFAULT);\n");
-        sb.append("    }\n\n");
+        if (useDirectEncode) {
+            sb.append("    public static byte[] marshal(").append(info.modelClass()).append(" msg) {\n");
+            sb.append("        if (msg == null) {\n");
+            sb.append("            throw new com.omnibuf.OmniBufException(\"omnibuf: cannot marshal null ")
+                .append(escapeJavaString(info.simpleName()))
+                .append("\");\n");
+            sb.append("        }\n");
+            sb.append("        CodecPool.Scratch scratch = CodecPool.acquireScratch();\n");
+            sb.append("        int end;\n");
+            sb.append("        try {\n");
+            sb.append("            byte[] dst = scratch.buf;\n");
+            sb.append("            end = encodeInto(dst, 0, msg);\n");
+            sb.append("            if (end >= 0) {\n");
+            sb.append("                return java.util.Arrays.copyOf(dst, end);\n");
+            sb.append("            }\n");
+            sb.append("        } finally {\n");
+            sb.append("            scratch.release();\n");
+            sb.append("        }\n");
+            sb.append("        return marshalLarge(msg);\n");
+            sb.append("    }\n\n");
 
-        sb.append("    public static byte[] marshal(")
-            .append(info.modelClass())
-            .append(" msg, MarshalOptions options) {\n");
-        sb.append("        if (msg == null) {\n");
-        sb.append("            throw new com.omnibuf.OmniBufException(\"omnibuf: cannot marshal null ")
-            .append(escapeJavaString(info.simpleName()))
-            .append("\");\n");
-        sb.append("        }\n");
-        sb.append("        MarshalOptions opts = options == null ? MarshalOptions.DEFAULT : options;\n");
-        sb.append("        com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();\n");
-        sb.append("        try {\n");
-        sb.append("            if (opts.selfDescribing()) {\n");
-        sb.append("                if (isCyclicSchema()) {\n");
-        sb.append("                    SchemaMeta dyn = instanceSchemaMeta(msg, 1);\n");
-        sb.append("                    if (dyn != null) {\n");
-        sb.append("                        dyn.writeField0(enc, opts.deterministic());\n");
-        sb.append("                    }\n");
-        sb.append("                } else if (opts.deterministic()) {\n");
-        sb.append("                    enc.writeRawBytes(field0Bytes());\n");
-        sb.append("                } else {\n");
-        sb.append("                    schemaMeta().writeField0(enc, false);\n");
-        sb.append("                }\n");
-        sb.append("            }\n");
-        sb.append("            encode(enc, msg, opts.deterministic());\n");
-        sb.append("            return enc.toByteArray();\n");
-        sb.append("        } finally {\n");
-        sb.append("            CodecPool.releaseEncoder(enc);\n");
-        sb.append("        }\n");
-        sb.append("    }\n\n");
+            sb.append("    private static byte[] marshalLarge(").append(info.modelClass()).append(" msg) {\n");
+            sb.append("        com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();\n");
+            sb.append("        try {\n");
+            sb.append("            long estSize = estimateAsciiSizeLong(msg);\n");
+            sb.append("            if (estSize > 0L && estSize <= Integer.MAX_VALUE - 64L) {\n");
+            sb.append("                byte[] out = new byte[(int) estSize];\n");
+            sb.append("                enc.beginDirect(out);\n");
+            sb.append("                encode(enc, msg, true);\n");
+            sb.append("                return enc.finishDirect(out);\n");
+            sb.append("            }\n");
+            sb.append("            encode(enc, msg, true);\n");
+            sb.append("            return enc.toByteArray();\n");
+            sb.append("        } finally {\n");
+            sb.append("            CodecPool.releaseEncoder(enc);\n");
+            sb.append("        }\n");
+            sb.append("    }\n\n");
+
+            sb.append("    public static byte[] marshal(")
+                .append(info.modelClass())
+                .append(" msg, MarshalOptions options) {\n");
+            sb.append("        if (options == null || (!options.selfDescribing() && options.deterministic())) {\n");
+            sb.append("            return marshal(msg);\n");
+            sb.append("        }\n");
+            sb.append("        if (msg == null) {\n");
+            sb.append("            throw new com.omnibuf.OmniBufException(\"omnibuf: cannot marshal null ")
+                .append(escapeJavaString(info.simpleName()))
+                .append("\");\n");
+            sb.append("        }\n");
+            sb.append("        com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();\n");
+            sb.append("        try {\n");
+            sb.append("            if (options.selfDescribing()) {\n");
+            sb.append("                if (isCyclicSchema()) {\n");
+            sb.append("                    SchemaMeta dyn = instanceSchemaMeta(msg, 1);\n");
+            sb.append("                    if (dyn != null) {\n");
+            sb.append("                        dyn.writeField0(enc, options.deterministic());\n");
+            sb.append("                    }\n");
+            sb.append("                } else if (options.deterministic()) {\n");
+            sb.append("                    enc.writeRawBytes(field0Bytes());\n");
+            sb.append("                } else {\n");
+            sb.append("                    schemaMeta().writeField0(enc, false);\n");
+            sb.append("                }\n");
+            sb.append("            }\n");
+            sb.append("            encode(enc, msg, options.deterministic());\n");
+            sb.append("            return enc.toByteArray();\n");
+            sb.append("        } finally {\n");
+            sb.append("            CodecPool.releaseEncoder(enc);\n");
+            sb.append("        }\n");
+            sb.append("    }\n\n");
+
+            emitDirectEncodeMethods(sb, info, fields);
+        } else {
+            sb.append("    public static byte[] marshal(").append(info.modelClass()).append(" msg) {\n");
+            sb.append("        return marshal(msg, MarshalOptions.DEFAULT);\n");
+            sb.append("    }\n\n");
+
+            sb.append("    public static byte[] marshal(")
+                .append(info.modelClass())
+                .append(" msg, MarshalOptions options) {\n");
+            sb.append("        if (msg == null) {\n");
+            sb.append("            throw new com.omnibuf.OmniBufException(\"omnibuf: cannot marshal null ")
+                .append(escapeJavaString(info.simpleName()))
+                .append("\");\n");
+            sb.append("        }\n");
+            sb.append("        MarshalOptions opts = options == null ? MarshalOptions.DEFAULT : options;\n");
+            sb.append("        com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();\n");
+            sb.append("        try {\n");
+            sb.append("            if (opts.selfDescribing()) {\n");
+            sb.append("                if (isCyclicSchema()) {\n");
+            sb.append("                    SchemaMeta dyn = instanceSchemaMeta(msg, 1);\n");
+            sb.append("                    if (dyn != null) {\n");
+            sb.append("                        dyn.writeField0(enc, opts.deterministic());\n");
+            sb.append("                    }\n");
+            sb.append("                } else if (opts.deterministic()) {\n");
+            sb.append("                    enc.writeRawBytes(field0Bytes());\n");
+            sb.append("                } else {\n");
+            sb.append("                    schemaMeta().writeField0(enc, false);\n");
+            sb.append("                }\n");
+            sb.append("            }\n");
+            sb.append("            encode(enc, msg, opts.deterministic());\n");
+            sb.append("            return enc.toByteArray();\n");
+            sb.append("        } finally {\n");
+            sb.append("            CodecPool.releaseEncoder(enc);\n");
+            sb.append("        }\n");
+            sb.append("    }\n\n");
+        }
 
         emitIsLargePayloadMethods(sb, info, fields);
 
@@ -1772,12 +1941,39 @@ public final class ProtocGenOmniBufJava {
                         && isUnconditionalFusableScalar(fields.get(runEnd))) {
                     runEnd++;
                 }
-                int maxBytes = 0;
+                int fixedBytes = 0;
+                StringBuilder exactExpr = new StringBuilder();
                 for (int k = idx; k < runEnd; k++) {
-                    maxBytes += maxEncodedScalarBytes(fields.get(k));
+                    ResolvedField sf = fields.get(k);
+                    int tagLen = encodedTagByteLength(sf.number());
+                    String ref = "msg." + sf.camelName();
+                    switch (sf.proto().getType()) {
+                        case TYPE_BOOL -> fixedBytes += tagLen;
+                        case TYPE_FIXED32, TYPE_SFIXED32, TYPE_FLOAT -> fixedBytes += tagLen + 4;
+                        case TYPE_FIXED64, TYPE_SFIXED64, TYPE_DOUBLE -> fixedBytes += tagLen + 8;
+                        case TYPE_UINT32 -> {
+                            fixedBytes += tagLen;
+                            exactExpr.append(" + PrefixVarint.encodedLength32(").append(ref).append(")");
+                        }
+                        case TYPE_INT32, TYPE_SINT32, TYPE_ENUM -> {
+                            fixedBytes += tagLen;
+                            exactExpr.append(" + PrefixVarint.encodedLength32((").append(ref)
+                                .append(" << 1) ^ (").append(ref).append(" >> 31))");
+                        }
+                        case TYPE_UINT64 -> {
+                            fixedBytes += tagLen;
+                            exactExpr.append(" + PrefixVarint.encodedLength(").append(ref).append(")");
+                        }
+                        case TYPE_INT64, TYPE_SINT64 -> {
+                            fixedBytes += tagLen;
+                            exactExpr.append(" + PrefixVarint.encodedLength(PrefixVarint.encodeZigZag64(")
+                                .append(ref).append("))");
+                        }
+                        default -> fixedBytes += maxEncodedScalarBytes(sf);
+                    }
                 }
                 sb.append("        {\n");
-                sb.append("            byte[] dst = enc.ensureFree(").append(maxBytes).append(");\n");
+                sb.append("            byte[] dst = enc.ensureFree(").append(fixedBytes).append(exactExpr).append(");\n");
                 sb.append("            int p = enc.rawPosition();\n");
                 for (int k = idx; k < runEnd; k++) {
                     ResolvedField sf = fields.get(k);
@@ -1805,7 +2001,17 @@ public final class ProtocGenOmniBufJava {
         sb.append("    }\n\n");
 
         sb.append("    public static ").append(info.modelClass()).append(" unmarshal(byte[] data) {\n");
-        sb.append("        return unmarshal(data, UnmarshalOptions.DEFAULT);\n");
+        sb.append("        if (data == null) {\n");
+        sb.append("            throw new com.omnibuf.OmniBufException(\"omnibuf: null packet buffer\");\n");
+        sb.append("        }\n");
+        sb.append("        if (data.length > UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES) {\n");
+        sb.append("            throw new com.omnibuf.OmniBufException(\n");
+        sb.append("                \"omnibuf: packet length \" + data.length + \" exceeds maxMessageBytes (\" + UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES + \")\"\n");
+        sb.append("            );\n");
+        sb.append("        }\n");
+        sb.append("        ").append(info.modelClass()).append(" out = new ").append(info.modelClass()).append("();\n");
+        sb.append("        decodeSlice(data, 0, data.length, out, 0, UnmarshalOptions.DEFAULT_MAX_NESTING_DEPTH, UnmarshalOptions.DEFAULT_MAX_COLLECTION_ELEMENTS);\n");
+        sb.append("        return out;\n");
         sb.append("    }\n\n");
 
         sb.append("    public static ").append(info.modelClass()).append(" unmarshal(byte[] data, UnmarshalOptions options) {\n");
@@ -1903,6 +2109,12 @@ public final class ProtocGenOmniBufJava {
             sb.append("        }\n");
             sb.append("    }\n\n");
 
+            for (ResolvedField f : fields) {
+                if (f.isRepeated()) {
+                    emitRepeatedFieldDecodeHelper(sb, info, f);
+                }
+            }
+
             sb.append("    private static void decodeSliceSlow(\n");
             sb.append("            byte[] buf, int pos, int lim, ")
                 .append(info.modelClass())
@@ -1930,7 +2142,7 @@ public final class ProtocGenOmniBufJava {
         sb.append("            switch (fnum) {\n");
         sb.append("                case 0 -> pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, 0, wt, depth, maxDepth, maxElems);\n");
         for (ResolvedField f : fields) {
-            emitFieldDecodeCase(sb, f);
+            emitFieldDecodeCase(sb, f, emitSequentialFastPath);
         }
         sb.append("                default -> pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);\n");
         sb.append("            }\n");
@@ -2057,6 +2269,16 @@ public final class ProtocGenOmniBufJava {
         return "(short) 0x" + Integer.toHexString(s);
     }
 
+    private static String tag2BLoLiteral(int fnum, int wt) {
+        int s = ((((fnum << 4) | wt) << 2) | 2) & 0xFFFF;
+        return "(byte) 0x" + Integer.toHexString(s & 0xFF);
+    }
+
+    private static String tag2BHiLiteral(int fnum, int wt) {
+        int s = ((((fnum << 4) | wt) << 2) | 2) & 0xFFFF;
+        return "(byte) 0x" + Integer.toHexString((s >>> 8) & 0xFF);
+    }
+
     private static String tag4BLiteral(int fnum, int wt) {
         int v = (int) (((((long) fnum << 4) | wt) << 3) | 4L);
         return "0x" + Integer.toHexString(v);
@@ -2071,9 +2293,8 @@ public final class ProtocGenOmniBufJava {
         if (fnum < 8) {
             sb.append(indent).append("dst[p++] = ").append(tag1BLiteral(fnum, wt)).append(";\n");
         } else if (fnum < 1024) {
-            sb.append(indent).append("PrefixVarint.setShortLE(dst, p, ")
-                .append(tag2BLiteral(fnum, wt)).append(");\n");
-            sb.append(indent).append("p += 2;\n");
+            sb.append(indent).append("dst[p++] = ").append(tag2BLoLiteral(fnum, wt)).append(";\n");
+            sb.append(indent).append("dst[p++] = ").append(tag2BHiLiteral(fnum, wt)).append(";\n");
         } else if (fnum < 33_554_432) {
             sb.append(indent).append("PrefixVarint.setIntLE(dst, p, ")
                 .append(tag4BLiteral(fnum, wt)).append(");\n");
@@ -2084,6 +2305,434 @@ public final class ProtocGenOmniBufJava {
                 .append(tag9BPayloadLiteral(fnum, wt)).append(");\n");
             sb.append(indent).append("p += 9;\n");
         }
+    }
+
+    private static void emitDirectEncodeMethods(
+            StringBuilder sb, MessageInfo info, List<ResolvedField> fields) {
+        // Compute strict upper bound for all fixed-size + scalar-varint fields in this message
+        // (excluding strings, bytes, repeated fields, and sub-messages, which check bounds inline).
+        int fixedScalarMax = 0;
+        for (ResolvedField f : fields) {
+            if (!f.isRepeated()
+                    && f.proto().getType() != Type.TYPE_STRING
+                    && f.proto().getType() != Type.TYPE_BYTES
+                    && f.proto().getType() != Type.TYPE_MESSAGE) {
+                fixedScalarMax += maxEncodedScalarBytes(f);
+            } else {
+                // Account for the field's own tag bytes
+                fixedScalarMax += encodedTagByteLength(f.number());
+            }
+        }
+
+        // 1. encodeInto(byte[] dst, int p, msg): single-pass bounded scratch encoder (returns -1 if > 16_383B)
+        sb.append("    public static int encodeInto(byte[] dst, int p, ").append(info.modelClass()).append(" msg) {\n");
+        if (fixedScalarMax > 900) {
+            sb.append("        return -1;\n");
+            sb.append("    }\n\n");
+        } else {
+            if (fixedScalarMax > 0) {
+                sb.append("        if (p > ").append(16_383 - fixedScalarMax).append(") {\n");
+                sb.append("            return -1;\n");
+                sb.append("        }\n");
+            }
+            for (ResolvedField f : fields) {
+                String ref = "msg." + f.camelName();
+                String cond = null;
+                if (f.oneof() != null) {
+                    cond = "msg." + f.oneof().camelName() + "Case == " + f.number();
+                } else if (f.hasExplicitScalarPresence()) {
+                    cond = "msg.has_" + f.camelName();
+                }
+                String ind = cond != null ? "            " : "        ";
+                if (cond != null) {
+                    sb.append("        if (").append(cond).append(") {\n");
+                }
+                emitDirectFieldWrite(sb, f, ref, ind);
+                if (cond != null) {
+                    sb.append("        }\n");
+                }
+            }
+            sb.append("        return p <= 16_383 ? p : -1;\n");
+            sb.append("    }\n\n");
+        }
+
+        // 3. estimateAsciiSizeLong(msg): exact ASCII-assumed size for single-allocation direct encoding of large payloads
+        sb.append("    public static long estimateAsciiSizeLong(").append(info.modelClass()).append(" msg) {\n");
+        sb.append("        if (msg == null) {\n");
+        sb.append("            return 0L;\n");
+        sb.append("        }\n");
+        sb.append("        long size = 0L;\n");
+        for (ResolvedField f : fields) {
+            int tagLen = encodedTagByteLength(f.number());
+            String ref = "msg." + f.camelName();
+            String cond = null;
+            if (f.oneof() != null) {
+                cond = "msg." + f.oneof().camelName() + "Case == " + f.number();
+            } else if (f.hasExplicitScalarPresence()) {
+                cond = "msg.has_" + f.camelName();
+            }
+            String ind = cond != null ? "            " : "        ";
+            if (cond != null) {
+                sb.append("        if (").append(cond).append(") {\n");
+            }
+            if (f.isRepeated()) {
+                Type t = f.proto().getType();
+                sb.append(ind).append("{\n");
+                sb.append(ind).append("    int sz = ").append(ref).append(" == null ? 0 : ").append(ref).append(".size();\n");
+                sb.append(ind).append("    long body = 1L + PrefixVarint.encodedLength32(sz);\n");
+                switch (t) {
+                    case TYPE_BOOL -> sb.append(ind).append("    body += sz;\n");
+                    case TYPE_FIXED32, TYPE_SFIXED32, TYPE_FLOAT -> sb.append(ind).append("    body += (long) sz << 2;\n");
+                    case TYPE_FIXED64, TYPE_SFIXED64, TYPE_DOUBLE -> sb.append(ind).append("    body += (long) sz << 3;\n");
+                    case TYPE_UINT32 -> {
+                        sb.append(ind).append("    if (").append(ref).append(" instanceof com.omnibuf.wire.IntArrayList il) {\n");
+                        sb.append(ind).append("        int[] raw = il.rawArray();\n");
+                        sb.append(ind).append("        for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("            body += PrefixVarint.encodedLength32(raw[i]);\n");
+                        sb.append(ind).append("        }\n");
+                        sb.append(ind).append("    } else {\n");
+                        sb.append(ind).append("        for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("            Integer v = ").append(ref).append(".get(i);\n");
+                        sb.append(ind).append("            body += PrefixVarint.encodedLength32(v == null ? 0 : v);\n");
+                        sb.append(ind).append("        }\n");
+                        sb.append(ind).append("    }\n");
+                    }
+                    case TYPE_INT32, TYPE_SINT32, TYPE_ENUM -> {
+                        sb.append(ind).append("    if (").append(ref).append(" instanceof com.omnibuf.wire.IntArrayList il) {\n");
+                        sb.append(ind).append("        int[] raw = il.rawArray();\n");
+                        sb.append(ind).append("        for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("            int v = raw[i];\n");
+                        sb.append(ind).append("            body += PrefixVarint.encodedLength32((v << 1) ^ (v >> 31));\n");
+                        sb.append(ind).append("        }\n");
+                        sb.append(ind).append("    } else {\n");
+                        sb.append(ind).append("        for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("            Integer ov = ").append(ref).append(".get(i);\n");
+                        sb.append(ind).append("            int v = ov == null ? 0 : ov;\n");
+                        sb.append(ind).append("            body += PrefixVarint.encodedLength32((v << 1) ^ (v >> 31));\n");
+                        sb.append(ind).append("        }\n");
+                        sb.append(ind).append("    }\n");
+                    }
+                    case TYPE_UINT64 -> {
+                        sb.append(ind).append("    if (").append(ref).append(" instanceof com.omnibuf.wire.LongArrayList ll) {\n");
+                        sb.append(ind).append("        long[] raw = ll.rawArray();\n");
+                        sb.append(ind).append("        for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("            body += PrefixVarint.encodedLength(raw[i]);\n");
+                        sb.append(ind).append("        }\n");
+                        sb.append(ind).append("    } else {\n");
+                        sb.append(ind).append("        for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("            Long v = ").append(ref).append(".get(i);\n");
+                        sb.append(ind).append("            body += PrefixVarint.encodedLength(v == null ? 0L : v);\n");
+                        sb.append(ind).append("        }\n");
+                        sb.append(ind).append("    }\n");
+                    }
+                    case TYPE_INT64, TYPE_SINT64 -> {
+                        sb.append(ind).append("    if (").append(ref).append(" instanceof com.omnibuf.wire.LongArrayList ll) {\n");
+                        sb.append(ind).append("        long[] raw = ll.rawArray();\n");
+                        sb.append(ind).append("        for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("            body += PrefixVarint.encodedLength(PrefixVarint.encodeZigZag64(raw[i]));\n");
+                        sb.append(ind).append("        }\n");
+                        sb.append(ind).append("    } else {\n");
+                        sb.append(ind).append("        for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("            Long v = ").append(ref).append(".get(i);\n");
+                        sb.append(ind).append("            body += PrefixVarint.encodedLength(PrefixVarint.encodeZigZag64(v == null ? 0L : v));\n");
+                        sb.append(ind).append("        }\n");
+                        sb.append(ind).append("    }\n");
+                    }
+                    case TYPE_STRING -> {
+                        sb.append(ind).append("    for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("        String s = ").append(ref).append(".get(i);\n");
+                        sb.append(ind).append("        int sl = s == null ? 0 : s.length();\n");
+                        sb.append(ind).append("        body += PrefixVarint.encodedLength32(sl) + (long) sl;\n");
+                        sb.append(ind).append("    }\n");
+                    }
+                    case TYPE_BYTES -> {
+                        sb.append(ind).append("    for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("        byte[] b = ").append(ref).append(".get(i);\n");
+                        sb.append(ind).append("        int bl = b == null ? 0 : b.length;\n");
+                        sb.append(ind).append("        body += PrefixVarint.encodedLength32(bl) + (long) bl;\n");
+                        sb.append(ind).append("    }\n");
+                    }
+                    case TYPE_MESSAGE -> {
+                        String subCodec = f.subMessage().qualifiedCodec();
+                        sb.append(ind).append("    for (int i = 0; i < sz; i++) {\n");
+                        sb.append(ind).append("        long eb = ").append(subCodec).append(".estimateAsciiSizeLong(").append(ref).append(".get(i));\n");
+                        sb.append(ind).append("        body += PrefixVarint.containerHeaderLength(eb) + eb;\n");
+                        sb.append(ind).append("    }\n");
+                    }
+                    default -> throw new IllegalStateException("Unsupported repeated estimate type: " + t);
+                }
+                sb.append(ind).append("    size += ").append(tagLen).append("L + PrefixVarint.containerHeaderLength(body) + body;\n");
+                sb.append(ind).append("}\n");
+            } else {
+                Type t = f.proto().getType();
+                switch (t) {
+                    case TYPE_BOOL -> sb.append(ind).append("size += ").append(tagLen).append("L;\n");
+                    case TYPE_FIXED32, TYPE_SFIXED32, TYPE_FLOAT -> sb.append(ind).append("size += ").append(tagLen + 4).append("L;\n");
+                    case TYPE_FIXED64, TYPE_SFIXED64, TYPE_DOUBLE -> sb.append(ind).append("size += ").append(tagLen + 8).append("L;\n");
+                    case TYPE_UINT32 -> sb.append(ind).append("size += ").append(tagLen).append("L + PrefixVarint.encodedLength32(").append(ref).append(");\n");
+                    case TYPE_UINT64 -> sb.append(ind).append("size += ").append(tagLen).append("L + PrefixVarint.encodedLength(").append(ref).append(");\n");
+                    case TYPE_INT32, TYPE_SINT32, TYPE_ENUM -> sb.append(ind).append("size += ").append(tagLen).append("L + PrefixVarint.encodedLength32((").append(ref).append(" << 1) ^ (").append(ref).append(" >> 31));\n");
+                    case TYPE_INT64, TYPE_SINT64 -> sb.append(ind).append("size += ").append(tagLen).append("L + PrefixVarint.encodedLength(PrefixVarint.encodeZigZag64(").append(ref).append("));\n");
+                    case TYPE_STRING -> {
+                        sb.append(ind).append("{\n");
+                        sb.append(ind).append("    int sl = ").append(ref).append(" == null ? 0 : ").append(ref).append(".length();\n");
+                        sb.append(ind).append("    size += ").append(tagLen).append("L + PrefixVarint.encodedLength32(sl) + (long) sl;\n");
+                        sb.append(ind).append("}\n");
+                    }
+                    case TYPE_BYTES -> {
+                        sb.append(ind).append("{\n");
+                        sb.append(ind).append("    int bl = ").append(ref).append(" == null ? 0 : ").append(ref).append(".length;\n");
+                        sb.append(ind).append("    size += ").append(tagLen).append("L + PrefixVarint.encodedLength32(bl) + (long) bl;\n");
+                        sb.append(ind).append("}\n");
+                    }
+                    case TYPE_MESSAGE -> {
+                        String subCodec = f.subMessage().qualifiedCodec();
+                        sb.append(ind).append("if (").append(ref).append(" != null) {\n");
+                        sb.append(ind).append("    long sb = ").append(subCodec).append(".estimateAsciiSizeLong(").append(ref).append(");\n");
+                        sb.append(ind).append("    size += ").append(tagLen).append("L + PrefixVarint.containerHeaderLength(sb) + sb;\n");
+                        sb.append(ind).append("}\n");
+                    }
+                    default -> throw new IllegalStateException("Unsupported singular estimate type: " + t);
+                }
+            }
+            if (cond != null) {
+                sb.append("        }\n");
+            }
+        }
+        sb.append("        return size;\n");
+        sb.append("    }\n\n");
+    }
+
+    private static void emitDirectFieldWrite(
+            StringBuilder sb, ResolvedField f, String ref, String indent) {
+        int fnum = f.number();
+        Type t = f.proto().getType();
+        if (f.isRepeated()) {
+            String elemWT = wireTypeConst(t);
+            String lv = "l" + fnum;
+            sb.append(indent).append("{\n");
+            sb.append(indent).append("    var ").append(lv).append(" = ").append(ref).append(";\n");
+            sb.append(indent).append("    int n = ").append(lv).append(" == null ? 0 : ").append(lv).append(".size();\n");
+            switch (t) {
+                case TYPE_BOOL -> sb.append(indent).append("    if (n > 16_383 || p + 16 + n > 16_383) { return -1; }\n");
+                case TYPE_FIXED32, TYPE_SFIXED32, TYPE_FLOAT -> sb.append(indent).append("    if (n > 4_095 || p + 16 + (n << 2) > 16_383) { return -1; }\n");
+                case TYPE_FIXED64, TYPE_SFIXED64, TYPE_DOUBLE -> sb.append(indent).append("    if (n > 2_047 || p + 16 + (n << 3) > 16_383) { return -1; }\n");
+                case TYPE_STRING, TYPE_BYTES, TYPE_MESSAGE -> sb.append(indent).append("    if (n > 16_383 || p + 16 > 16_383) { return -1; }\n");
+                default -> sb.append(indent).append("    if (n > 1_820 || p + 16 + n * 9 > 16_383) { return -1; }\n");
+            }
+            emitConstTagWriteToDst(sb, fnum, WireType.WIRE_ARRAY, indent + "    ");
+            sb.append(indent).append("    int lenPos = p;\n");
+            sb.append(indent).append("    dst[p + 2] = (byte) ").append(elemWT).append(";\n");
+            sb.append(indent).append("    if (n <= 127) {\n");
+            sb.append(indent).append("        dst[p + 3] = (byte) ((n << 1) | 1);\n");
+            sb.append(indent).append("        p += 4;\n");
+            sb.append(indent).append("    } else {\n");
+            sb.append(indent).append("        PrefixVarint.writeOverlong2Byte(dst, p + 3, n);\n");
+            sb.append(indent).append("        p += 5;\n");
+            sb.append(indent).append("    }\n");
+            switch (t) {
+                case TYPE_STRING -> {
+                    sb.append(indent).append("    for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, ").append(lv).append(".get(i));\n");
+                    sb.append(indent).append("        if (p < 0) { return -1; }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_BYTES -> {
+                    sb.append(indent).append("    for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("        byte[] b = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("        int bl = b == null ? 0 : b.length;\n");
+                    sb.append(indent).append("        if (bl > 16_383 || p + bl + 9 > 16_383) { return -1; }\n");
+                    sb.append(indent).append("        p = PrefixVarint.writeUint32(dst, p, bl);\n");
+                    sb.append(indent).append("        if (bl > 0) {\n");
+                    sb.append(indent).append("            System.arraycopy(b, 0, dst, p, bl);\n");
+                    sb.append(indent).append("            p += bl;\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_BOOL -> {
+                    sb.append(indent).append("    for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("        dst[p++] = (byte) (Boolean.TRUE.equals(").append(lv).append(".get(i)) ? 1 : 0);\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_UINT32 -> {
+                    sb.append(indent).append("    if (").append(lv).append(" instanceof com.omnibuf.wire.IntArrayList il) {\n");
+                    sb.append(indent).append("        int[] raw = il.rawArray();\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            p = PrefixVarint.writeUint32(dst, p, raw[i]);\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    } else {\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            Integer v = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("            p = PrefixVarint.writeUint32(dst, p, v == null ? 0 : v);\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_INT32, TYPE_SINT32, TYPE_ENUM -> {
+                    sb.append(indent).append("    if (").append(lv).append(" instanceof com.omnibuf.wire.IntArrayList il) {\n");
+                    sb.append(indent).append("        int[] raw = il.rawArray();\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            int v = raw[i];\n");
+                    sb.append(indent).append("            p = PrefixVarint.writeUint32(dst, p, (v << 1) ^ (v >> 31));\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    } else {\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            Integer ov = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("            int v = ov == null ? 0 : ov;\n");
+                    sb.append(indent).append("            p = PrefixVarint.writeUint32(dst, p, (v << 1) ^ (v >> 31));\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_UINT64 -> {
+                    sb.append(indent).append("    if (").append(lv).append(" instanceof com.omnibuf.wire.LongArrayList ll) {\n");
+                    sb.append(indent).append("        long[] raw = ll.rawArray();\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            p = PrefixVarint.write(dst, p, raw[i]);\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    } else {\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            Long v = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("            p = PrefixVarint.write(dst, p, v == null ? 0L : v);\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_INT64, TYPE_SINT64 -> {
+                    sb.append(indent).append("    if (").append(lv).append(" instanceof com.omnibuf.wire.LongArrayList ll) {\n");
+                    sb.append(indent).append("        long[] raw = ll.rawArray();\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            p = PrefixVarint.write(dst, p, PrefixVarint.encodeZigZag64(raw[i]));\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    } else {\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            Long v = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("            p = PrefixVarint.write(dst, p, PrefixVarint.encodeZigZag64(v == null ? 0L : v));\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_FIXED32, TYPE_SFIXED32 -> {
+                    sb.append(indent).append("    if (").append(lv).append(" instanceof com.omnibuf.wire.IntArrayList il) {\n");
+                    sb.append(indent).append("        int[] raw = il.rawArray();\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            PrefixVarint.setIntLE(dst, p, raw[i]);\n");
+                    sb.append(indent).append("            p += 4;\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    } else {\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            Integer v = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("            PrefixVarint.setIntLE(dst, p, v == null ? 0 : v);\n");
+                    sb.append(indent).append("            p += 4;\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_FLOAT -> {
+                    sb.append(indent).append("    if (").append(lv).append(" instanceof com.omnibuf.wire.FloatArrayList fl) {\n");
+                    sb.append(indent).append("        float[] raw = fl.rawArray();\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            PrefixVarint.setIntLE(dst, p, Float.floatToRawIntBits(raw[i]));\n");
+                    sb.append(indent).append("            p += 4;\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    } else {\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            Float v = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("            PrefixVarint.setIntLE(dst, p, Float.floatToRawIntBits(v == null ? 0.0f : v));\n");
+                    sb.append(indent).append("            p += 4;\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_FIXED64, TYPE_SFIXED64 -> {
+                    sb.append(indent).append("    if (").append(lv).append(" instanceof com.omnibuf.wire.LongArrayList ll) {\n");
+                    sb.append(indent).append("        long[] raw = ll.rawArray();\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            PrefixVarint.setLongLE(dst, p, raw[i]);\n");
+                    sb.append(indent).append("            p += 8;\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    } else {\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            Long v = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("            PrefixVarint.setLongLE(dst, p, v == null ? 0L : v);\n");
+                    sb.append(indent).append("            p += 8;\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_DOUBLE -> {
+                    sb.append(indent).append("    if (").append(lv).append(" instanceof com.omnibuf.wire.DoubleArrayList dl) {\n");
+                    sb.append(indent).append("        double[] raw = dl.rawArray();\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            PrefixVarint.setLongLE(dst, p, Double.doubleToRawLongBits(raw[i]));\n");
+                    sb.append(indent).append("            p += 8;\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    } else {\n");
+                    sb.append(indent).append("        for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("            Double v = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("            PrefixVarint.setLongLE(dst, p, Double.doubleToRawLongBits(v == null ? 0.0d : v));\n");
+                    sb.append(indent).append("            p += 8;\n");
+                    sb.append(indent).append("        }\n");
+                    sb.append(indent).append("    }\n");
+                }
+                case TYPE_MESSAGE -> {
+                    String subModel = f.subMessage().qualifiedModel();
+                    String subCodec = f.subMessage().qualifiedCodec();
+                    sb.append(indent).append("    for (int i = 0; i < n; i++) {\n");
+                    sb.append(indent).append("        ").append(subModel).append(" elem = ").append(lv).append(".get(i);\n");
+                    sb.append(indent).append("        if (p + 2 > 16_383) { return -1; }\n");
+                    sb.append(indent).append("        int elemLenPos = p;\n");
+                    sb.append(indent).append("        p = elem != null ? ").append(subCodec).append(".encodeInto(dst, p + 2, elem) : p + 2;\n");
+                    sb.append(indent).append("        if (p < 0) { return -1; }\n");
+                    sb.append(indent).append("        PrefixVarint.writeOverlong2Byte(dst, elemLenPos, p - (elemLenPos + 2));\n");
+                    sb.append(indent).append("    }\n");
+                }
+                default -> throw new IllegalStateException("Unsupported repeated direct write: " + t);
+            }
+            sb.append(indent).append("    PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));\n");
+            sb.append(indent).append("}\n");
+            return;
+        }
+        if (t == Type.TYPE_MESSAGE) {
+            String subModel = f.subMessage().qualifiedModel();
+            String subCodec = f.subMessage().qualifiedCodec();
+            sb.append(indent).append("{\n");
+            sb.append(indent).append("    ").append(subModel).append(" sub = ").append(ref).append(";\n");
+            sb.append(indent).append("    if (sub != null) {\n");
+            sb.append(indent).append("        if (p + 12 > 16_383) { return -1; }\n");
+            emitConstTagWriteToDst(sb, fnum, WireType.WIRE_SUB_MSG, indent + "        ");
+            sb.append(indent).append("        int lenPos = p;\n");
+            sb.append(indent).append("        p = ").append(subCodec).append(".encodeInto(dst, p + 2, sub);\n");
+            sb.append(indent).append("        if (p < 0) { return -1; }\n");
+            sb.append(indent).append("        PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));\n");
+            sb.append(indent).append("    }\n");
+            sb.append(indent).append("}\n");
+            return;
+        }
+        if (t == Type.TYPE_STRING) {
+            emitConstTagWriteToDst(sb, fnum, WireType.WIRE_STRING, indent);
+            sb.append(indent).append("p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, ").append(ref).append(");\n");
+            sb.append(indent).append("if (p < 0) { return -1; }\n");
+            return;
+        }
+        if (t == Type.TYPE_BYTES) {
+            emitConstTagWriteToDst(sb, fnum, WireType.WIRE_BYTES, indent);
+            sb.append(indent).append("{\n");
+            sb.append(indent).append("    byte[] b = ").append(ref).append(";\n");
+            sb.append(indent).append("    int bl = b == null ? 0 : b.length;\n");
+            sb.append(indent).append("    if (bl > 16_383 || p + bl + 9 > 16_383) { return -1; }\n");
+            sb.append(indent).append("    p = PrefixVarint.writeUint32(dst, p, bl);\n");
+            sb.append(indent).append("    if (bl > 0) {\n");
+            sb.append(indent).append("        System.arraycopy(b, 0, dst, p, bl);\n");
+            sb.append(indent).append("        p += bl;\n");
+            sb.append(indent).append("    }\n");
+            sb.append(indent).append("}\n");
+            return;
+        }
+        if (t == Type.TYPE_UINT32) {
+            emitConstTagWriteToDst(sb, fnum, WireType.WIRE_UINT, indent);
+            sb.append(indent).append("p = PrefixVarint.writeUint32(dst, p, ").append(ref).append(");\n");
+            return;
+        }
+        if (t == Type.TYPE_INT32 || t == Type.TYPE_SINT32 || t == Type.TYPE_ENUM) {
+            emitConstTagWriteToDst(sb, fnum, WireType.WIRE_SINT, indent);
+            sb.append(indent).append("p = PrefixVarint.writeUint32(dst, p, (").append(ref).append(" << 1) ^ (").append(ref).append(" >> 31));\n");
+            return;
+        }
+        emitFusedScalarWrite(sb, f, ref, indent);
     }
 
     private static void emitFusedScalarWrite(
@@ -2638,13 +3287,13 @@ public final class ProtocGenOmniBufJava {
         sb.append(indent).append("    int vb0 = ").append(posVar).append(" < ").append(limVar).append(" ? (buf[").append(posVar).append("] & 0xFF) : 8;\n");
         sb.append(indent).append("    if ((vb0 & 1) != 0) {\n");
         sb.append(indent).append("        ").append(varName).append(" = vb0 >>> 1;\n");
-        sb.append(indent).append("        ").append(posVar).append(" += 1;\n");
+        sb.append(indent).append("        ").append(posVar).append("++;\n");
         sb.append(indent).append("    } else if ((vb0 & 2) != 0 && ").append(limVar).append(" - ").append(posVar).append(" >= 2) {\n");
-        sb.append(indent).append("        ").append(varName).append(" = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, ").append(posVar).append(")) >>> 2;\n");
+        sb.append(indent).append("        ").append(varName).append(" = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, ").append(posVar).append(", vb0);\n");
         sb.append(indent).append("        ").append(posVar).append(" += 2;\n");
         sb.append(indent).append("    } else {\n");
         sb.append(indent).append("        ").append(varName).append(" = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, ").append(posVar).append(", ").append(limVar).append(");\n");
-        sb.append(indent).append("        ").append(posVar).append(" += (vb0 == 0 ? 9 : 4);\n");
+        sb.append(indent).append("        ").append(posVar).append(" += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);\n");
         sb.append(indent).append("    }\n");
         sb.append(indent).append("}\n");
     }
@@ -2652,9 +3301,8 @@ public final class ProtocGenOmniBufJava {
     private static void emitInlineStringRead(StringBuilder sb, String targetAssign, String posVar, String limVar, String indent) {
         sb.append(indent).append("{\n");
         sb.append(indent).append("    long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, ").append(posVar).append(", ").append(limVar).append(");\n");
-        sb.append(indent).append("    int ss = (int) (sp >>> 32);\n");
         sb.append(indent).append("    ").append(posVar).append(" = (int) sp;\n");
-        sb.append(indent).append("    ").append(targetAssign).append("(com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, ").append(posVar).append(" - ss));\n");
+        sb.append(indent).append("    ").append(targetAssign).append("(com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));\n");
         sb.append(indent).append("}\n");
     }
 
@@ -2675,78 +3323,89 @@ public final class ProtocGenOmniBufJava {
         sb.append(indent).append(posVar).append(" = ").append(endVar).append(";\n");
     }
 
+    private static void emitRepeatedFieldDecodeHelper(
+            StringBuilder sb, MessageInfo info, ResolvedField f) {
+        String elemWireConst = wireTypeConst(f.proto().getType());
+        int fixedWidth = fixedArrayElemWidth(f.proto().getType());
+        sb.append("    private static int decodeRep_").append(f.number()).append("(\n");
+        sb.append("            byte[] buf, int pos, int lim, ").append(info.modelClass())
+            .append(" target, int depth, int maxDepth, int maxElems) {\n");
+        emitInlineLengthSlice(sb, "arrStart", "arrEnd", "pos", "lim", 2, "        ");
+        if (fixedWidth > 0) {
+            sb.append("        long arrHdr = com.omnibuf.wire.OmniBufDecoder.readFixedArrayHeaderPacked(buf, arrStart, arrEnd, ")
+                .append(elemWireConst).append(", ").append(fixedWidth).append(", depth, maxDepth, maxElems);\n");
+        } else {
+            sb.append("        long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, ")
+                .append(elemWireConst).append(", depth, maxDepth, maxElems);\n");
+        }
+        sb.append("        int ap = (int) (arrHdr >>> 32);\n");
+        sb.append("        int count = (int) arrHdr;\n");
+        sb.append("        var list = target.ensure").append(f.pascalName()).append("(count);\n");
+        sb.append("        if ((long) list.size() + count > maxElems) {\n");
+        sb.append("            com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();\n");
+        sb.append("        }\n");
+        String bulkSlice = bulkRepeatedSliceMethod(f.proto().getType());
+        if (bulkSlice != null) {
+            sb.append("        ap = com.omnibuf.wire.OmniBufDecoder.").append(bulkSlice).append("(buf, ap, arrEnd, list, count);\n");
+        } else {
+            sb.append("        for (int i = 0; i < count; i++) {\n");
+            switch (f.proto().getType()) {
+                case TYPE_MESSAGE -> {
+                    String subModel = f.subMessage().qualifiedModel();
+                    String subCodec = f.subMessage().qualifiedCodec();
+                    emitInlineLengthSlice(sb, "es", "ee", "ap", "arrEnd", 0, "            ");
+                    sb.append("            ").append(subModel).append(" elem = new ").append(subModel).append("();\n");
+                    sb.append("            ").append(subCodec).append(".decodeSlice(buf, es, ee, elem, depth + 2, maxDepth, maxElems);\n");
+                    sb.append("            list.add(elem);\n");
+                }
+                case TYPE_STRING -> emitInlineStringRead(sb, "list.add", "ap", "arrEnd", "            ");
+                case TYPE_BYTES -> {
+                    sb.append("            long bpk = PrefixVarint.readLengthSlicePacked(buf, ap, arrEnd, 0);\n");
+                    sb.append("            int bs = (int) (bpk >>> 32);\n");
+                    sb.append("            int be = (int) bpk;\n");
+                    sb.append("            ap = be;\n");
+                    sb.append("            list.add(bs == be ? new byte[0] : java.util.Arrays.copyOfRange(buf, bs, be));\n");
+                }
+                case TYPE_BOOL -> {
+                    sb.append("            int bb = buf[ap++] & 0xFF;\n");
+                    sb.append("            if (bb > 1) {\n");
+                    sb.append("                com.omnibuf.wire.OmniBufDecoder.throwInvalidBool(bb);\n");
+                    sb.append("            }\n");
+                    sb.append("            list.add(bb == 1);\n");
+                }
+                case TYPE_FLOAT -> {
+                    sb.append("            list.add(Float.intBitsToFloat(PrefixVarint.getIntLE(buf, ap)));\n");
+                    sb.append("            ap += 4;\n");
+                }
+                case TYPE_DOUBLE -> {
+                    sb.append("            list.add(Double.longBitsToDouble(PrefixVarint.getLongLE(buf, ap)));\n");
+                    sb.append("            ap += 8;\n");
+                }
+                default -> throw new IllegalStateException("Unsupported repeated decode type: " + f.proto().getType());
+            }
+            sb.append("        }\n");
+        }
+        sb.append("        if (ap != arrEnd) {\n");
+        sb.append("            com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();\n");
+        sb.append("        }\n");
+        sb.append("        return pos;\n");
+        sb.append("    }\n\n");
+    }
+
     private static void emitSequentialFieldDecode(StringBuilder sb, ResolvedField f) {
         int fnum = f.number();
         if (f.isRepeated()) {
             int wt = WireType.WIRE_ARRAY;
             if (fnum < 8) {
                 sb.append("        if (pos < lim && buf[pos] == ").append(tag1BLiteral(fnum, wt)).append(") {\n");
-                sb.append("            pos++;\n");
+                sb.append("            pos = decodeRep_").append(fnum).append("(buf, pos + 1, lim, target, depth, maxDepth, maxElems);\n");
+                sb.append("        }\n");
             } else {
-                sb.append("        if (lim - pos >= 2 && PrefixVarint.getShortLE(buf, pos) == ").append(tag2BLiteral(fnum, wt)).append(") {\n");
-                sb.append("            pos += 2;\n");
+                sb.append("        if (lim - pos >= 2 && buf[pos] == ").append(tag2BLoLiteral(fnum, wt))
+                    .append(" && buf[pos + 1] == ").append(tag2BHiLiteral(fnum, wt)).append(") {\n");
+                sb.append("            pos = decodeRep_").append(fnum).append("(buf, pos + 2, lim, target, depth, maxDepth, maxElems);\n");
+                sb.append("        }\n");
             }
-            String elemWireConst = wireTypeConst(f.proto().getType());
-            int fixedWidth = fixedArrayElemWidth(f.proto().getType());
-            emitInlineLengthSlice(sb, "arrStart", "arrEnd", "pos", "lim", 2, "            ");
-            if (fixedWidth > 0) {
-                sb.append("            long arrHdr = com.omnibuf.wire.OmniBufDecoder.readFixedArrayHeaderPacked(buf, arrStart, arrEnd, ")
-                    .append(elemWireConst).append(", ").append(fixedWidth).append(", depth, maxDepth, maxElems);\n");
-            } else {
-                sb.append("            long arrHdr = com.omnibuf.wire.OmniBufDecoder.readVarArrayHeaderPacked(buf, arrStart, arrEnd, ")
-                    .append(elemWireConst).append(", depth, maxDepth, maxElems);\n");
-            }
-            sb.append("            int ap = (int) (arrHdr >>> 32);\n");
-            sb.append("            int count = (int) arrHdr;\n");
-            sb.append("            var list = target.ensure").append(f.pascalName()).append("(count);\n");
-            sb.append("            if ((long) list.size() + count > maxElems) {\n");
-            sb.append("                com.omnibuf.wire.OmniBufDecoder.throwMaxCollectionElements();\n");
-            sb.append("            }\n");
-            String bulkSlice = bulkRepeatedSliceMethod(f.proto().getType());
-            if (bulkSlice != null) {
-                sb.append("            ap = com.omnibuf.wire.OmniBufDecoder.").append(bulkSlice).append("(buf, ap, arrEnd, list, count);\n");
-            } else {
-                sb.append("            for (int i = 0; i < count; i++) {\n");
-                switch (f.proto().getType()) {
-                    case TYPE_MESSAGE -> {
-                        String subModel = f.subMessage().qualifiedModel();
-                        String subCodec = f.subMessage().qualifiedCodec();
-                        emitInlineLengthSlice(sb, "es", "ee", "ap", "arrEnd", 0, "                ");
-                        sb.append("                ").append(subModel).append(" elem = new ").append(subModel).append("();\n");
-                        sb.append("                ").append(subCodec).append(".decodeSlice(buf, es, ee, elem, depth + 2, maxDepth, maxElems);\n");
-                        sb.append("                list.add(elem);\n");
-                    }
-                    case TYPE_STRING -> emitInlineStringRead(sb, "list.add", "ap", "arrEnd", "                ");
-                    case TYPE_BYTES -> {
-                        sb.append("                long bpk = PrefixVarint.readLengthSlicePacked(buf, ap, arrEnd, 0);\n");
-                        sb.append("                int bs = (int) (bpk >>> 32);\n");
-                        sb.append("                int be = (int) bpk;\n");
-                        sb.append("                ap = be;\n");
-                        sb.append("                list.add(bs == be ? new byte[0] : java.util.Arrays.copyOfRange(buf, bs, be));\n");
-                    }
-                    case TYPE_BOOL -> {
-                        sb.append("                int bb = buf[ap++] & 0xFF;\n");
-                        sb.append("                if (bb > 1) {\n");
-                        sb.append("                    com.omnibuf.wire.OmniBufDecoder.throwInvalidBool(bb);\n");
-                        sb.append("                }\n");
-                        sb.append("                list.add(bb == 1);\n");
-                    }
-                    case TYPE_FLOAT -> {
-                        sb.append("                list.add(Float.intBitsToFloat(PrefixVarint.getIntLE(buf, ap)));\n");
-                        sb.append("                ap += 4;\n");
-                    }
-                    case TYPE_DOUBLE -> {
-                        sb.append("                list.add(Double.longBitsToDouble(PrefixVarint.getLongLE(buf, ap)));\n");
-                        sb.append("                ap += 8;\n");
-                    }
-                    default -> throw new IllegalStateException("Unsupported repeated decode type: " + f.proto().getType());
-                }
-                sb.append("            }\n");
-            }
-            sb.append("            if (ap != arrEnd) {\n");
-            sb.append("                com.omnibuf.wire.OmniBufDecoder.throwTrailingContainerBytes();\n");
-            sb.append("            }\n");
-            sb.append("        }\n");
             return;
         }
 
@@ -2759,11 +3418,12 @@ public final class ProtocGenOmniBufJava {
                 sb.append("            target.").append(f.camelName()).append(" = (buf[pos++] & 2) != 0;\n");
                 sb.append("        }\n");
             } else {
-                sb.append("        if (lim - pos >= 2 && (PrefixVarint.getShortLE(buf, pos) | 4) == ").append(tag2BLiteral(fnum, WireType.WIRE_BOOL_TRUE)).append(") {\n");
+                sb.append("        if (lim - pos >= 2 && (buf[pos] | 4) == ").append(tag2BLoLiteral(fnum, WireType.WIRE_BOOL_TRUE))
+                    .append(" && buf[pos + 1] == ").append(tag2BHiLiteral(fnum, WireType.WIRE_BOOL_TRUE)).append(") {\n");
                 if (f.hasExplicitScalarPresence()) {
                     sb.append("            target.has_").append(f.camelName()).append(" = true;\n");
                 }
-                sb.append("            target.").append(f.camelName()).append(" = (PrefixVarint.getShortLE(buf, pos) & 4) != 0;\n");
+                sb.append("            target.").append(f.camelName()).append(" = (buf[pos] & 4) != 0;\n");
                 sb.append("            pos += 2;\n");
                 sb.append("        }\n");
             }
@@ -2784,7 +3444,8 @@ public final class ProtocGenOmniBufJava {
                     .append(" && buf[pos] == ").append(tag1BLiteral(fnum, wt)).append(") {\n");
             } else {
                 sb.append("        if (lim - pos >= ").append(tagLen + fixedBytes)
-                    .append(" && PrefixVarint.getShortLE(buf, pos) == ").append(tag2BLiteral(fnum, wt)).append(") {\n");
+                    .append(" && buf[pos] == ").append(tag2BLoLiteral(fnum, wt))
+                    .append(" && buf[pos + 1] == ").append(tag2BHiLiteral(fnum, wt)).append(") {\n");
             }
             if (f.hasExplicitScalarPresence()) {
                 sb.append("            target.has_").append(f.camelName()).append(" = true;\n");
@@ -2809,7 +3470,8 @@ public final class ProtocGenOmniBufJava {
             sb.append("        if (pos < lim && buf[pos] == ").append(tag1BLiteral(fnum, wt)).append(") {\n");
             sb.append("            pos++;\n");
         } else {
-            sb.append("        if (lim - pos >= 2 && PrefixVarint.getShortLE(buf, pos) == ").append(tag2BLiteral(fnum, wt)).append(") {\n");
+            sb.append("        if (lim - pos >= 2 && buf[pos] == ").append(tag2BLoLiteral(fnum, wt))
+                .append(" && buf[pos + 1] == ").append(tag2BHiLiteral(fnum, wt)).append(") {\n");
             sb.append("            pos += 2;\n");
         }
 
@@ -2913,7 +3575,7 @@ public final class ProtocGenOmniBufJava {
         };
     }
 
-    private static void emitFieldDecodeCase(StringBuilder sb, ResolvedField f) {
+    private static void emitFieldDecodeCase(StringBuilder sb, ResolvedField f, boolean hasRepHelpers) {
         int fnum = f.number();
         sb.append("                case ").append(fnum).append(" -> {\n");
 
@@ -2960,6 +3622,15 @@ public final class ProtocGenOmniBufJava {
         }
 
         if (f.isRepeated()) {
+            if (hasRepHelpers) {
+                sb.append("                    if (wt != WireType.WIRE_ARRAY) {\n");
+                sb.append("                        pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);\n");
+                sb.append("                    } else {\n");
+                sb.append("                        pos = decodeRep_").append(fnum).append("(buf, pos, lim, target, depth, maxDepth, maxElems);\n");
+                sb.append("                    }\n");
+                sb.append("                }\n");
+                return;
+            }
             String elemWireConst = wireTypeConst(f.proto().getType());
             int fixedWidth = fixedArrayElemWidth(f.proto().getType());
             sb.append("                    if (wt != WireType.WIRE_ARRAY) {\n");

@@ -91,33 +91,113 @@ public final class LocationOmniBuf {
     }
 
     public static byte[] marshal(OmniBufLocation msg) {
-        return marshal(msg, MarshalOptions.DEFAULT);
-    }
-
-    public static byte[] marshal(OmniBufLocation msg, MarshalOptions options) {
         if (msg == null) {
             throw new com.omnibuf.OmniBufException("omnibuf: cannot marshal null Location");
         }
-        MarshalOptions opts = options == null ? MarshalOptions.DEFAULT : options;
+        CodecPool.Scratch scratch = CodecPool.acquireScratch();
+        int end;
+        try {
+            byte[] dst = scratch.buf;
+            end = encodeInto(dst, 0, msg);
+            if (end >= 0) {
+                return java.util.Arrays.copyOf(dst, end);
+            }
+        } finally {
+            scratch.release();
+        }
+        return marshalLarge(msg);
+    }
+
+    private static byte[] marshalLarge(OmniBufLocation msg) {
         com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();
         try {
-            if (opts.selfDescribing()) {
+            long estSize = estimateAsciiSizeLong(msg);
+            if (estSize > 0L && estSize <= Integer.MAX_VALUE - 64L) {
+                byte[] out = new byte[(int) estSize];
+                enc.beginDirect(out);
+                encode(enc, msg, true);
+                return enc.finishDirect(out);
+            }
+            encode(enc, msg, true);
+            return enc.toByteArray();
+        } finally {
+            CodecPool.releaseEncoder(enc);
+        }
+    }
+
+    public static byte[] marshal(OmniBufLocation msg, MarshalOptions options) {
+        if (options == null || (!options.selfDescribing() && options.deterministic())) {
+            return marshal(msg);
+        }
+        if (msg == null) {
+            throw new com.omnibuf.OmniBufException("omnibuf: cannot marshal null Location");
+        }
+        com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();
+        try {
+            if (options.selfDescribing()) {
                 if (isCyclicSchema()) {
                     SchemaMeta dyn = instanceSchemaMeta(msg, 1);
                     if (dyn != null) {
-                        dyn.writeField0(enc, opts.deterministic());
+                        dyn.writeField0(enc, options.deterministic());
                     }
-                } else if (opts.deterministic()) {
+                } else if (options.deterministic()) {
                     enc.writeRawBytes(field0Bytes());
                 } else {
                     schemaMeta().writeField0(enc, false);
                 }
             }
-            encode(enc, msg, opts.deterministic());
+            encode(enc, msg, options.deterministic());
             return enc.toByteArray();
         } finally {
             CodecPool.releaseEncoder(enc);
         }
+    }
+
+    public static int encodeInto(byte[] dst, int p, OmniBufLocation msg) {
+        if (p > 16360) {
+            return -1;
+        }
+        dst[p++] = (byte) 0x35;
+        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.region);
+        if (p < 0) { return -1; }
+        dst[p++] = (byte) 0x55;
+        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.datacenter);
+        if (p < 0) { return -1; }
+        dst[p++] = (byte) 0x75;
+        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.city);
+        if (p < 0) { return -1; }
+        dst[p++] = (byte) 0x81;
+        p = PrefixVarint.writeUint32(dst, p, msg.rack);
+        dst[p++] = (byte) 0xb1;
+        PrefixVarint.setIntLE(dst, p, Float.floatToRawIntBits(msg.latitude));
+        p += 4;
+        dst[p++] = (byte) 0xd1;
+        PrefixVarint.setIntLE(dst, p, Float.floatToRawIntBits(msg.longitude));
+        p += 4;
+        return p <= 16_383 ? p : -1;
+    }
+
+    public static long estimateAsciiSizeLong(OmniBufLocation msg) {
+        if (msg == null) {
+            return 0L;
+        }
+        long size = 0L;
+        {
+            int sl = msg.region == null ? 0 : msg.region.length();
+            size += 1L + PrefixVarint.encodedLength32(sl) + (long) sl;
+        }
+        {
+            int sl = msg.datacenter == null ? 0 : msg.datacenter.length();
+            size += 1L + PrefixVarint.encodedLength32(sl) + (long) sl;
+        }
+        {
+            int sl = msg.city == null ? 0 : msg.city.length();
+            size += 1L + PrefixVarint.encodedLength32(sl) + (long) sl;
+        }
+        size += 1L + PrefixVarint.encodedLength32(msg.rack);
+        size += 5L;
+        size += 5L;
+        return size;
     }
 
     public static final int MIN_ENCODED_BYTES = 18;
@@ -152,7 +232,7 @@ public final class LocationOmniBuf {
         enc.writeString1BTag((byte) 0x55, msg.datacenter);
         enc.writeString1BTag((byte) 0x75, msg.city);
         {
-            byte[] dst = enc.ensureFree(20);
+            byte[] dst = enc.ensureFree(11 + PrefixVarint.encodedLength32(msg.rack));
             int p = enc.rawPosition();
             dst[p++] = (byte) 0x81;
             p = PrefixVarint.write(dst, p, Integer.toUnsignedLong(msg.rack));
@@ -167,7 +247,17 @@ public final class LocationOmniBuf {
     }
 
     public static OmniBufLocation unmarshal(byte[] data) {
-        return unmarshal(data, UnmarshalOptions.DEFAULT);
+        if (data == null) {
+            throw new com.omnibuf.OmniBufException("omnibuf: null packet buffer");
+        }
+        if (data.length > UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES) {
+            throw new com.omnibuf.OmniBufException(
+                "omnibuf: packet length " + data.length + " exceeds maxMessageBytes (" + UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES + ")"
+            );
+        }
+        OmniBufLocation out = new OmniBufLocation();
+        decodeSlice(data, 0, data.length, out, 0, UnmarshalOptions.DEFAULT_MAX_NESTING_DEPTH, UnmarshalOptions.DEFAULT_MAX_COLLECTION_ELEMENTS);
+        return out;
     }
 
     public static OmniBufLocation unmarshal(byte[] data, UnmarshalOptions options) {
@@ -242,27 +332,24 @@ public final class LocationOmniBuf {
             pos++;
             {
                 long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                int ss = (int) (sp >>> 32);
                 pos = (int) sp;
-                target.region = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                target.region = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
             }
         }
         if (pos < lim && buf[pos] == (byte) 0x55) {
             pos++;
             {
                 long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                int ss = (int) (sp >>> 32);
                 pos = (int) sp;
-                target.datacenter = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                target.datacenter = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
             }
         }
         if (pos < lim && buf[pos] == (byte) 0x75) {
             pos++;
             {
                 long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                int ss = (int) (sp >>> 32);
                 pos = (int) sp;
-                target.city = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                target.city = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
             }
         }
         if (pos < lim && buf[pos] == (byte) 0x81) {
@@ -272,13 +359,13 @@ public final class LocationOmniBuf {
                 int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                 if ((vb0 & 1) != 0) {
                     v = vb0 >>> 1;
-                    pos += 1;
+                    pos++;
                 } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                    v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                    v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                     pos += 2;
                 } else {
                     v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                    pos += (vb0 == 0 ? 9 : 4);
+                    pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                 }
             }
             target.rack = (int) v;
@@ -323,9 +410,8 @@ public final class LocationOmniBuf {
                     if (wt == WireType.WIRE_STRING) {
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.region = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.region = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
@@ -335,9 +421,8 @@ public final class LocationOmniBuf {
                     if (wt == WireType.WIRE_STRING) {
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.datacenter = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.datacenter = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
@@ -347,9 +432,8 @@ public final class LocationOmniBuf {
                     if (wt == WireType.WIRE_STRING) {
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.city = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.city = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
@@ -362,13 +446,13 @@ public final class LocationOmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.rack = (int) v;

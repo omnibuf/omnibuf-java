@@ -146,13 +146,17 @@ public final class OmniBufTestAllTypes {
     }
 
     ArrayList<String> ensureF9StringArr(int minCap) {
-        List<String> cur = this.f9StringArr;
-        int cap = Math.min(minCap, 65_536);
-        if (cur == null) {
-            ArrayList<String> al = new ArrayList<>(cap);
+        if (this.f9StringArr == null) {
+            ArrayList<String> al = new ArrayList<>(Math.min(minCap, 65_536));
             this.f9StringArr = al;
             return al;
         }
+        return ensureF9StringArrSlow(minCap);
+    }
+
+    private ArrayList<String> ensureF9StringArrSlow(int minCap) {
+        List<String> cur = this.f9StringArr;
+        int cap = Math.min(minCap, 65_536);
         if (cur instanceof ArrayList<String> al) {
             if (al.isEmpty() && cap > 10) {
                 al.ensureCapacity(cap);
@@ -177,13 +181,17 @@ public final class OmniBufTestAllTypes {
     }
 
     IntArrayList ensureF10Uint32Arr(int minCap) {
-        List<Integer> cur = this.f10Uint32Arr;
-        int cap = Math.min(minCap, 65_536);
-        if (cur == null) {
-            IntArrayList il = new IntArrayList(cap);
+        if (this.f10Uint32Arr == null) {
+            IntArrayList il = new IntArrayList(Math.min(minCap, 65_536));
             this.f10Uint32Arr = il;
             return il;
         }
+        return ensureF10Uint32ArrSlow(minCap);
+    }
+
+    private IntArrayList ensureF10Uint32ArrSlow(int minCap) {
+        List<Integer> cur = this.f10Uint32Arr;
+        int cap = Math.min(minCap, 65_536);
         if (cur instanceof IntArrayList il) {
             il.ensureAdditional(cap);
             return il;
@@ -207,13 +215,17 @@ public final class OmniBufTestAllTypes {
     }
 
     ArrayList<com.omnibuf.pb.conformance.OmniBufAllTypesSubMsg> ensureF11SubMsgArr(int minCap) {
-        List<com.omnibuf.pb.conformance.OmniBufAllTypesSubMsg> cur = this.f11SubMsgArr;
-        int cap = Math.min(minCap, 65_536);
-        if (cur == null) {
-            ArrayList<com.omnibuf.pb.conformance.OmniBufAllTypesSubMsg> al = new ArrayList<>(cap);
+        if (this.f11SubMsgArr == null) {
+            ArrayList<com.omnibuf.pb.conformance.OmniBufAllTypesSubMsg> al = new ArrayList<>(Math.min(minCap, 65_536));
             this.f11SubMsgArr = al;
             return al;
         }
+        return ensureF11SubMsgArrSlow(minCap);
+    }
+
+    private ArrayList<com.omnibuf.pb.conformance.OmniBufAllTypesSubMsg> ensureF11SubMsgArrSlow(int minCap) {
+        List<com.omnibuf.pb.conformance.OmniBufAllTypesSubMsg> cur = this.f11SubMsgArr;
+        int cap = Math.min(minCap, 65_536);
         if (cur instanceof ArrayList<com.omnibuf.pb.conformance.OmniBufAllTypesSubMsg> al) {
             if (al.isEmpty() && cap > 10) {
                 al.ensureCapacity(cap);
@@ -304,7 +316,7 @@ public final class OmniBufTestAllTypes {
     }
 
     public byte[] marshal() {
-        return TestAllTypesOmniBuf.marshal(this, MarshalOptions.DEFAULT);
+        return TestAllTypesOmniBuf.marshal(this);
     }
 
     public byte[] marshal(MarshalOptions options) {

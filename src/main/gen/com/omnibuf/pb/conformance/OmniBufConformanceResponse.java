@@ -85,7 +85,7 @@ public final class OmniBufConformanceResponse {
     }
 
     public byte[] marshal() {
-        return ConformanceResponseOmniBuf.marshal(this, MarshalOptions.DEFAULT);
+        return ConformanceResponseOmniBuf.marshal(this);
     }
 
     public byte[] marshal(MarshalOptions options) {

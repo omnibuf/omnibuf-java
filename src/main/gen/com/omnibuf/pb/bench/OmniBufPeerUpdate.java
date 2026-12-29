@@ -107,13 +107,17 @@ public final class OmniBufPeerUpdate {
     }
 
     ArrayList<String> ensureTags(int minCap) {
-        List<String> cur = this.tags;
-        int cap = Math.min(minCap, 65_536);
-        if (cur == null) {
-            ArrayList<String> al = new ArrayList<>(cap);
+        if (this.tags == null) {
+            ArrayList<String> al = new ArrayList<>(Math.min(minCap, 65_536));
             this.tags = al;
             return al;
         }
+        return ensureTagsSlow(minCap);
+    }
+
+    private ArrayList<String> ensureTagsSlow(int minCap) {
+        List<String> cur = this.tags;
+        int cap = Math.min(minCap, 65_536);
         if (cur instanceof ArrayList<String> al) {
             if (al.isEmpty() && cap > 10) {
                 al.ensureCapacity(cap);
@@ -138,13 +142,17 @@ public final class OmniBufPeerUpdate {
     }
 
     IntArrayList ensurePrefixes(int minCap) {
-        List<Integer> cur = this.prefixes;
-        int cap = Math.min(minCap, 65_536);
-        if (cur == null) {
-            IntArrayList il = new IntArrayList(cap);
+        if (this.prefixes == null) {
+            IntArrayList il = new IntArrayList(Math.min(minCap, 65_536));
             this.prefixes = il;
             return il;
         }
+        return ensurePrefixesSlow(minCap);
+    }
+
+    private IntArrayList ensurePrefixesSlow(int minCap) {
+        List<Integer> cur = this.prefixes;
+        int cap = Math.min(minCap, 65_536);
         if (cur instanceof IntArrayList il) {
             il.ensureAdditional(cap);
             return il;
@@ -186,13 +194,17 @@ public final class OmniBufPeerUpdate {
     }
 
     ArrayList<com.omnibuf.pb.bench.OmniBufNeighbor> ensureNeighbors(int minCap) {
-        List<com.omnibuf.pb.bench.OmniBufNeighbor> cur = this.neighbors;
-        int cap = Math.min(minCap, 65_536);
-        if (cur == null) {
-            ArrayList<com.omnibuf.pb.bench.OmniBufNeighbor> al = new ArrayList<>(cap);
+        if (this.neighbors == null) {
+            ArrayList<com.omnibuf.pb.bench.OmniBufNeighbor> al = new ArrayList<>(Math.min(minCap, 65_536));
             this.neighbors = al;
             return al;
         }
+        return ensureNeighborsSlow(minCap);
+    }
+
+    private ArrayList<com.omnibuf.pb.bench.OmniBufNeighbor> ensureNeighborsSlow(int minCap) {
+        List<com.omnibuf.pb.bench.OmniBufNeighbor> cur = this.neighbors;
+        int cap = Math.min(minCap, 65_536);
         if (cur instanceof ArrayList<com.omnibuf.pb.bench.OmniBufNeighbor> al) {
             if (al.isEmpty() && cap > 10) {
                 al.ensureCapacity(cap);
@@ -219,7 +231,7 @@ public final class OmniBufPeerUpdate {
     }
 
     public byte[] marshal() {
-        return PeerUpdateOmniBuf.marshal(this, MarshalOptions.DEFAULT);
+        return PeerUpdateOmniBuf.marshal(this);
     }
 
     public byte[] marshal(MarshalOptions options) {

@@ -35,11 +35,12 @@ public final class PrefixVarint {
     private PrefixVarint() {}
 
     public static short getShortLE(byte[] buf, int pos) {
-        return (short) SHORT_LE.get(buf, pos);
+        return (short) ((buf[pos] & 0xFF) | ((buf[pos + 1] & 0xFF) << 8));
     }
 
     public static void setShortLE(byte[] buf, int pos, short v) {
-        SHORT_LE.set(buf, pos, v);
+        buf[pos] = (byte) v;
+        buf[pos + 1] = (byte) (v >>> 8);
     }
 
     public static int getIntLE(byte[] buf, int pos) {
@@ -62,16 +63,52 @@ public final class PrefixVarint {
      * Returns the canonical encoded byte length (1, 2, 4, or 9) for unsigned 64-bit {@code v}.
      */
     public static int encodedLength(long v) {
-        if (Long.compareUnsigned(v, MAX_1BYTE) <= 0) {
+        if ((v & ~MAX_1BYTE) == 0L) {
             return 1;
         }
-        if (Long.compareUnsigned(v, MAX_2BYTE) <= 0) {
+        if ((v & ~MAX_2BYTE) == 0L) {
             return 2;
         }
-        if (Long.compareUnsigned(v, MAX_4BYTE) <= 0) {
+        if ((v & ~MAX_4BYTE) == 0L) {
             return 4;
         }
         return 9;
+    }
+
+    /**
+     * Returns the canonical encoded byte length (1, 2, 4, or 9) for unsigned 32-bit {@code v}.
+     */
+    public static int encodedLength32(int v) {
+        if ((v & ~0x7F) == 0) {
+            return 1;
+        }
+        if ((v & ~0x3FFF) == 0) {
+            return 2;
+        }
+        if ((v & ~0x1FFF_FFFF) == 0) {
+            return 4;
+        }
+        return 9;
+    }
+
+    /**
+     * Returns the container length-prefix byte width (2, 4, or 9) for a container body of
+     * {@code bodyLen} bytes (2-byte reserved overlong slot up to 16,383 bytes).
+     */
+    public static int containerHeaderLength(long bodyLen) {
+        if (bodyLen <= MAX_2BYTE) {
+            return 2;
+        }
+        if (bodyLen <= MAX_4BYTE) {
+            return 4;
+        }
+        return 9;
+    }
+
+    private static int write9(byte[] dst, int pos, long v) {
+        dst[pos] = 0;
+        LONG_LE.set(dst, pos + 1, v);
+        return pos + 9;
     }
 
     /**
@@ -79,21 +116,43 @@ public final class PrefixVarint {
      * and returns the updated offset.
      */
     public static int write(byte[] dst, int pos, long v) {
-        if (Long.compareUnsigned(v, MAX_1BYTE) <= 0) {
+        if ((v & ~MAX_1BYTE) == 0L) {
             dst[pos] = (byte) ((v << 1) | 1L);
             return pos + 1;
         }
-        if (Long.compareUnsigned(v, MAX_2BYTE) <= 0) {
-            SHORT_LE.set(dst, pos, (short) ((v << 2) | 2L));
+        if ((v & ~MAX_2BYTE) == 0L) {
+            int enc = (int) ((v << 2) | 2L);
+            dst[pos] = (byte) enc;
+            dst[pos + 1] = (byte) (enc >>> 8);
             return pos + 2;
         }
-        if (Long.compareUnsigned(v, MAX_4BYTE) <= 0) {
+        if ((v & ~MAX_4BYTE) == 0L) {
             INT_LE.set(dst, pos, (int) ((v << 3) | 4L));
             return pos + 4;
         }
-        dst[pos] = 0;
-        LONG_LE.set(dst, pos + 1, v);
-        return pos + 9;
+        return write9(dst, pos, v);
+    }
+
+    /**
+     * Writes unsigned 32-bit {@code v} as a canonical Prefix-Varint into {@code dst[pos..]}
+     * and returns the updated offset.
+     */
+    public static int writeUint32(byte[] dst, int pos, int v) {
+        if ((v & ~0x7F) == 0) {
+            dst[pos] = (byte) ((v << 1) | 1);
+            return pos + 1;
+        }
+        if ((v & ~0x3FFF) == 0) {
+            int enc = (v << 2) | 2;
+            dst[pos] = (byte) enc;
+            dst[pos + 1] = (byte) (enc >>> 8);
+            return pos + 2;
+        }
+        if ((v & ~0x1FFF_FFFF) == 0) {
+            INT_LE.set(dst, pos, (v << 3) | 4);
+            return pos + 4;
+        }
+        return write9(dst, pos, Integer.toUnsignedLong(v));
     }
 
     /**
@@ -101,7 +160,9 @@ public final class PrefixVarint {
      * backpatching container lengths reserved as 2 bytes.
      */
     public static void writeOverlong2Byte(byte[] dst, int pos, int v) {
-        SHORT_LE.set(dst, pos, (short) ((v << 2) | 2));
+        int enc = (v << 2) | 2;
+        dst[pos] = (byte) enc;
+        dst[pos + 1] = (byte) (enc >>> 8);
     }
 
     /**

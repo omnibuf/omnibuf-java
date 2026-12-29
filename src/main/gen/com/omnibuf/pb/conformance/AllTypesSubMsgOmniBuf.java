@@ -87,33 +87,96 @@ public final class AllTypesSubMsgOmniBuf {
     }
 
     public static byte[] marshal(OmniBufAllTypesSubMsg msg) {
-        return marshal(msg, MarshalOptions.DEFAULT);
-    }
-
-    public static byte[] marshal(OmniBufAllTypesSubMsg msg, MarshalOptions options) {
         if (msg == null) {
             throw new com.omnibuf.OmniBufException("omnibuf: cannot marshal null AllTypesSubMsg");
         }
-        MarshalOptions opts = options == null ? MarshalOptions.DEFAULT : options;
+        CodecPool.Scratch scratch = CodecPool.acquireScratch();
+        int end;
+        try {
+            byte[] dst = scratch.buf;
+            end = encodeInto(dst, 0, msg);
+            if (end >= 0) {
+                return java.util.Arrays.copyOf(dst, end);
+            }
+        } finally {
+            scratch.release();
+        }
+        return marshalLarge(msg);
+    }
+
+    private static byte[] marshalLarge(OmniBufAllTypesSubMsg msg) {
         com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();
         try {
-            if (opts.selfDescribing()) {
+            long estSize = estimateAsciiSizeLong(msg);
+            if (estSize > 0L && estSize <= Integer.MAX_VALUE - 64L) {
+                byte[] out = new byte[(int) estSize];
+                enc.beginDirect(out);
+                encode(enc, msg, true);
+                return enc.finishDirect(out);
+            }
+            encode(enc, msg, true);
+            return enc.toByteArray();
+        } finally {
+            CodecPool.releaseEncoder(enc);
+        }
+    }
+
+    public static byte[] marshal(OmniBufAllTypesSubMsg msg, MarshalOptions options) {
+        if (options == null || (!options.selfDescribing() && options.deterministic())) {
+            return marshal(msg);
+        }
+        if (msg == null) {
+            throw new com.omnibuf.OmniBufException("omnibuf: cannot marshal null AllTypesSubMsg");
+        }
+        com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();
+        try {
+            if (options.selfDescribing()) {
                 if (isCyclicSchema()) {
                     SchemaMeta dyn = instanceSchemaMeta(msg, 1);
                     if (dyn != null) {
-                        dyn.writeField0(enc, opts.deterministic());
+                        dyn.writeField0(enc, options.deterministic());
                     }
-                } else if (opts.deterministic()) {
+                } else if (options.deterministic()) {
                     enc.writeRawBytes(field0Bytes());
                 } else {
                     schemaMeta().writeField0(enc, false);
                 }
             }
-            encode(enc, msg, opts.deterministic());
+            encode(enc, msg, options.deterministic());
             return enc.toByteArray();
         } finally {
             CodecPool.releaseEncoder(enc);
         }
+    }
+
+    public static int encodeInto(byte[] dst, int p, OmniBufAllTypesSubMsg msg) {
+        if (p > 16361) {
+            return -1;
+        }
+        dst[p++] = (byte) 0x21;
+        p = PrefixVarint.writeUint32(dst, p, msg.id);
+        dst[p++] = (byte) 0x55;
+        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.label);
+        if (p < 0) { return -1; }
+        dst[p++] = msg.flag ? (byte) 0x67 : (byte) 0x65;
+        dst[p++] = (byte) 0x83;
+        p = PrefixVarint.write(dst, p, PrefixVarint.encodeZigZag64(msg.score));
+        return p <= 16_383 ? p : -1;
+    }
+
+    public static long estimateAsciiSizeLong(OmniBufAllTypesSubMsg msg) {
+        if (msg == null) {
+            return 0L;
+        }
+        long size = 0L;
+        size += 1L + PrefixVarint.encodedLength32(msg.id);
+        {
+            int sl = msg.label == null ? 0 : msg.label.length();
+            size += 1L + PrefixVarint.encodedLength32(sl) + (long) sl;
+        }
+        size += 1L;
+        size += 1L + PrefixVarint.encodedLength(PrefixVarint.encodeZigZag64(msg.score));
+        return size;
     }
 
     public static final int MIN_ENCODED_BYTES = 7;
@@ -139,7 +202,7 @@ public final class AllTypesSubMsgOmniBuf {
 
     public static void encode(com.omnibuf.wire.OmniBufEncoder enc, OmniBufAllTypesSubMsg msg, boolean deterministic) {
         {
-            byte[] dst = enc.ensureFree(10);
+            byte[] dst = enc.ensureFree(1 + PrefixVarint.encodedLength32(msg.id));
             int p = enc.rawPosition();
             dst[p++] = (byte) 0x21;
             p = PrefixVarint.write(dst, p, Integer.toUnsignedLong(msg.id));
@@ -147,7 +210,7 @@ public final class AllTypesSubMsgOmniBuf {
         }
         enc.writeString1BTag((byte) 0x55, msg.label);
         {
-            byte[] dst = enc.ensureFree(11);
+            byte[] dst = enc.ensureFree(2 + PrefixVarint.encodedLength(PrefixVarint.encodeZigZag64(msg.score)));
             int p = enc.rawPosition();
             dst[p++] = msg.flag ? (byte) 0x67 : (byte) 0x65;
             dst[p++] = (byte) 0x83;
@@ -157,7 +220,17 @@ public final class AllTypesSubMsgOmniBuf {
     }
 
     public static OmniBufAllTypesSubMsg unmarshal(byte[] data) {
-        return unmarshal(data, UnmarshalOptions.DEFAULT);
+        if (data == null) {
+            throw new com.omnibuf.OmniBufException("omnibuf: null packet buffer");
+        }
+        if (data.length > UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES) {
+            throw new com.omnibuf.OmniBufException(
+                "omnibuf: packet length " + data.length + " exceeds maxMessageBytes (" + UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES + ")"
+            );
+        }
+        OmniBufAllTypesSubMsg out = new OmniBufAllTypesSubMsg();
+        decodeSlice(data, 0, data.length, out, 0, UnmarshalOptions.DEFAULT_MAX_NESTING_DEPTH, UnmarshalOptions.DEFAULT_MAX_COLLECTION_ELEMENTS);
+        return out;
     }
 
     public static OmniBufAllTypesSubMsg unmarshal(byte[] data, UnmarshalOptions options) {
@@ -235,13 +308,13 @@ public final class AllTypesSubMsgOmniBuf {
                 int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                 if ((vb0 & 1) != 0) {
                     v = vb0 >>> 1;
-                    pos += 1;
+                    pos++;
                 } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                    v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                    v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                     pos += 2;
                 } else {
                     v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                    pos += (vb0 == 0 ? 9 : 4);
+                    pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                 }
             }
             target.id = (int) v;
@@ -250,9 +323,8 @@ public final class AllTypesSubMsgOmniBuf {
             pos++;
             {
                 long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                int ss = (int) (sp >>> 32);
                 pos = (int) sp;
-                target.label = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                target.label = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
             }
         }
         if (pos < lim && (buf[pos] | 2) == (byte) 0x67) {
@@ -265,13 +337,13 @@ public final class AllTypesSubMsgOmniBuf {
                 int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                 if ((vb0 & 1) != 0) {
                     v = vb0 >>> 1;
-                    pos += 1;
+                    pos++;
                 } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                    v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                    v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                     pos += 2;
                 } else {
                     v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                    pos += (vb0 == 0 ? 9 : 4);
+                    pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                 }
             }
             target.score = PrefixVarint.decodeZigZag64(v);
@@ -311,13 +383,13 @@ public final class AllTypesSubMsgOmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.id = (int) v;
@@ -329,9 +401,8 @@ public final class AllTypesSubMsgOmniBuf {
                     if (wt == WireType.WIRE_STRING) {
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.label = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.label = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
@@ -351,13 +422,13 @@ public final class AllTypesSubMsgOmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.score = PrefixVarint.decodeZigZag64(v);

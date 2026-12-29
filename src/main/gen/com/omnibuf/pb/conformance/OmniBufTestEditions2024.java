@@ -286,13 +286,17 @@ public final class OmniBufTestEditions2024 {
     }
 
     IntArrayList ensurePackedVals(int minCap) {
-        List<Integer> cur = this.packedVals;
-        int cap = Math.min(minCap, 65_536);
-        if (cur == null) {
-            IntArrayList il = new IntArrayList(cap);
+        if (this.packedVals == null) {
+            IntArrayList il = new IntArrayList(Math.min(minCap, 65_536));
             this.packedVals = il;
             return il;
         }
+        return ensurePackedValsSlow(minCap);
+    }
+
+    private IntArrayList ensurePackedValsSlow(int minCap) {
+        List<Integer> cur = this.packedVals;
+        int cap = Math.min(minCap, 65_536);
         if (cur instanceof IntArrayList il) {
             il.ensureAdditional(cap);
             return il;
@@ -316,13 +320,17 @@ public final class OmniBufTestEditions2024 {
     }
 
     IntArrayList ensureExpandedVals(int minCap) {
-        List<Integer> cur = this.expandedVals;
-        int cap = Math.min(minCap, 65_536);
-        if (cur == null) {
-            IntArrayList il = new IntArrayList(cap);
+        if (this.expandedVals == null) {
+            IntArrayList il = new IntArrayList(Math.min(minCap, 65_536));
             this.expandedVals = il;
             return il;
         }
+        return ensureExpandedValsSlow(minCap);
+    }
+
+    private IntArrayList ensureExpandedValsSlow(int minCap) {
+        List<Integer> cur = this.expandedVals;
+        int cap = Math.min(minCap, 65_536);
         if (cur instanceof IntArrayList il) {
             il.ensureAdditional(cap);
             return il;
@@ -458,7 +466,7 @@ public final class OmniBufTestEditions2024 {
     }
 
     public byte[] marshal() {
-        return TestEditions2024OmniBuf.marshal(this, MarshalOptions.DEFAULT);
+        return TestEditions2024OmniBuf.marshal(this);
     }
 
     public byte[] marshal(MarshalOptions options) {

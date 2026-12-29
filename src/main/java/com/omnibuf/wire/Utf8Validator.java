@@ -118,6 +118,15 @@ public final class Utf8Validator {
     }
 
     /**
+     * Decodes a validated packed {@code (start << 32) | end} string span returned by
+     * {@link OmniBufDecoder#readStringSpan(byte[], int, int)}.
+     */
+    public static String decodeSpan(byte[] buf, long span) {
+        int start = (int) (span >>> 32);
+        return decodeStrictUnchecked(buf, start, ((int) span) - start);
+    }
+
+    /**
      * Validates and decodes {@code buf[off..off+len]} when caller has already verified
      * {@code buf != null && off >= 0 && len >= 0 && off + len <= buf.length}.
      */
@@ -206,16 +215,10 @@ public final class Utf8Validator {
     private static boolean isPureAscii(byte[] buf, int off, int len) {
         int end = off + len;
         if (len >= 8) {
-            if (len <= 16) {
-                return ((PrefixVarint.getLongLE(buf, off) | PrefixVarint.getLongLE(buf, end - 8))
-                    & 0x8080_8080_8080_8080L) == 0L;
-            }
             long acc = PrefixVarint.getLongLE(buf, end - 8);
-            int i = off;
             int last = end - 8;
-            while (i < last) {
+            for (int i = off; i < last; i += 8) {
                 acc |= PrefixVarint.getLongLE(buf, i);
-                i += 8;
             }
             return (acc & 0x8080_8080_8080_8080L) == 0L;
         }
@@ -227,6 +230,181 @@ public final class Utf8Validator {
             m |= buf[off + 1] | buf[end - 1];
         }
         return m >= 0;
+    }
+
+    /**
+     * Throws {@link OmniBufException} if {@code s} contains any unpaired UTF-16 surrogate.
+     */
+    public static void checkNoUnpairedSurrogates(String s) {
+        int n = s.length();
+        for (int i = 0; i < n; i++) {
+            char c = s.charAt(i);
+            if (Character.isSurrogate(c)) {
+                if (Character.isHighSurrogate(c) && i + 1 < n && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    i++;
+                } else {
+                    throw new OmniBufException("omnibuf: unpaired UTF-16 surrogate in WireString");
+                }
+            }
+        }
+    }
+
+    /**
+     * Copies {@code utf8[0..len)} into {@code dst[pos..pos+len)} while checking for {@code '?'}
+     * ({@code 0x3F}) in the same pass via SWAR. Because {@link String#getBytes(java.nio.charset.Charset)}
+     * with {@code UTF_8} replaces every unpaired UTF-16 surrogate with {@code '?'}, any UTF-8 output
+     * free of {@code 0x3F} is strictly valid; only when {@code 0x3F} appears do we verify {@code s}
+     * has no unpaired surrogates.
+     */
+    public static int copyUtf8Checked(byte[] utf8, int len, byte[] dst, int pos, String s) {
+        if (len >= 8) {
+            long hit = 0L;
+            int last = len - 8;
+            for (int i = 0; i < last; i += 8) {
+                long w = PrefixVarint.getLongLE(utf8, i);
+                PrefixVarint.setLongLE(dst, pos + i, w);
+                long x = w ^ 0x3F3F_3F3F_3F3F_3F3FL;
+                hit |= (x - 0x0101_0101_0101_0101L) & ~x;
+            }
+            long w = PrefixVarint.getLongLE(utf8, last);
+            PrefixVarint.setLongLE(dst, pos + last, w);
+            long x = w ^ 0x3F3F_3F3F_3F3F_3F3FL;
+            hit |= (x - 0x0101_0101_0101_0101L) & ~x;
+            if ((hit & 0x8080_8080_8080_8080L) != 0L) {
+                checkNoUnpairedSurrogates(s);
+            }
+            return pos + len;
+        }
+        int found = 0;
+        for (int i = 0; i < len; i++) {
+            byte b = utf8[i];
+            dst[pos + i] = b;
+            if (b == '?') {
+                found = 1;
+            }
+        }
+        if (found != 0) {
+            checkNoUnpairedSurrogates(s);
+        }
+        return pos + len;
+    }
+
+    /**
+     * Writes a length-prefixed strict UTF-8 string directly into {@code dst[p..]} when the caller
+     * provides a {@value CodecPool#DIRECT_SCRATCH_CAPACITY}-byte scratch buffer and enforces a
+     * 16,383-byte payload bound. Returns the updated offset ({@code <= 16_383}), or {@code -1} if
+     * the string could push the packet past 16,383 bytes or is large enough for streaming.
+     */
+    public static int writeStringBounded(byte[] dst, int p, String s) {
+        if (s == null || s.isEmpty()) {
+            if (p >= 16_383) {
+                return -1;
+            }
+            dst[p] = 1;
+            return p + 1;
+        }
+        int n = s.length();
+        if (n > 256 || p + n * 3 + 9 > 16_383) {
+            return -1;
+        }
+        return writeStringUtf8Direct(dst, p, s);
+    }
+
+    /**
+     * Writes a length-prefixed strict UTF-8 string directly into {@code dst[p..]} when the caller
+     * has already reserved at least {@code 9 + 3 * s.length()} bytes of free space.
+     */
+    public static int writeStringDirect(byte[] dst, int p, String s) {
+        if (s == null || s.isEmpty()) {
+            dst[p] = 1;
+            return p + 1;
+        }
+        return writeStringUtf8Direct(dst, p, s);
+    }
+
+    /**
+     * Encodes {@code s} via {@link String#getBytes(java.nio.charset.Charset)} and copies it into
+     * {@code dst[p..]} with length prefix and fused SWAR {@code '?'} check for unpaired surrogates.
+     * Kept as a single self-contained hot method so callers do not blow C2's inlining node budget
+     * by duplicating {@code String.encodeUTF8} and {@code VarHandle} loops at every string field.
+     */
+    public static int writeStringUtf8Direct(byte[] dst, int p, String s) {
+        byte[] utf8 = s.getBytes(StandardCharsets.UTF_8);
+        int len = utf8.length;
+        if (len <= 127) {
+            dst[p++] = (byte) ((len << 1) | 1);
+        } else {
+            p = PrefixVarint.writeUint32(dst, p, len);
+        }
+        if (len >= 8) {
+            if (len <= 16) {
+                long w0 = PrefixVarint.getLongLE(utf8, 0);
+                long w1 = PrefixVarint.getLongLE(utf8, len - 8);
+                PrefixVarint.setLongLE(dst, p, w0);
+                PrefixVarint.setLongLE(dst, p + len - 8, w1);
+                long x0 = w0 ^ 0x3F3F_3F3F_3F3F_3F3FL;
+                long x1 = w1 ^ 0x3F3F_3F3F_3F3F_3F3FL;
+                if (((((x0 - 0x0101_0101_0101_0101L) & ~x0) | ((x1 - 0x0101_0101_0101_0101L) & ~x1))
+                        & 0x8080_8080_8080_8080L) != 0L) {
+                    checkNoUnpairedSurrogates(s);
+                }
+                return p + len;
+            }
+            long hit = 0L;
+            int i = 0;
+            int last16 = len - 16;
+            while (i <= last16) {
+                long w0 = PrefixVarint.getLongLE(utf8, i);
+                long w1 = PrefixVarint.getLongLE(utf8, i + 8);
+                PrefixVarint.setLongLE(dst, p + i, w0);
+                PrefixVarint.setLongLE(dst, p + i + 8, w1);
+                long x0 = w0 ^ 0x3F3F_3F3F_3F3F_3F3FL;
+                long x1 = w1 ^ 0x3F3F_3F3F_3F3F_3F3FL;
+                hit |= ((x0 - 0x0101_0101_0101_0101L) & ~x0) | ((x1 - 0x0101_0101_0101_0101L) & ~x1);
+                i += 16;
+            }
+            int last = len - 8;
+            if (i < last) {
+                long w = PrefixVarint.getLongLE(utf8, i);
+                PrefixVarint.setLongLE(dst, p + i, w);
+                long x = w ^ 0x3F3F_3F3F_3F3F_3F3FL;
+                hit |= (x - 0x0101_0101_0101_0101L) & ~x;
+            }
+            if (i < len) {
+                long w = PrefixVarint.getLongLE(utf8, last);
+                PrefixVarint.setLongLE(dst, p + last, w);
+                long x = w ^ 0x3F3F_3F3F_3F3F_3F3FL;
+                hit |= (x - 0x0101_0101_0101_0101L) & ~x;
+            }
+            if ((hit & 0x8080_8080_8080_8080L) != 0L) {
+                checkNoUnpairedSurrogates(s);
+            }
+            return p + len;
+        }
+        if (len >= 4) {
+            int w0 = PrefixVarint.getIntLE(utf8, 0);
+            int w1 = PrefixVarint.getIntLE(utf8, len - 4);
+            PrefixVarint.setIntLE(dst, p, w0);
+            PrefixVarint.setIntLE(dst, p + len - 4, w1);
+            int x0 = w0 ^ 0x3F3F_3F3F;
+            int x1 = w1 ^ 0x3F3F_3F3F;
+            if (((((x0 - 0x0101_0101) & ~x0) | ((x1 - 0x0101_0101) & ~x1)) & 0x8080_8080) != 0) {
+                checkNoUnpairedSurrogates(s);
+            }
+            return p + len;
+        }
+        int found = 0;
+        for (int i = 0; i < len; i++) {
+            byte b = utf8[i];
+            dst[p + i] = b;
+            if (b == '?') {
+                found = 1;
+            }
+        }
+        if (found != 0) {
+            checkNoUnpairedSurrogates(s);
+        }
+        return p + len;
     }
 
     /**

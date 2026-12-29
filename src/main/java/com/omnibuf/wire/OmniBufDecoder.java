@@ -200,43 +200,57 @@ public final class OmniBufDecoder {
         return throwBadVarint(buf, pos, lim);
     }
 
-    public static long readStringSpan(byte[] buf, int pos, int lim) {
-        if (pos < lim) {
+    public static int readVarint2(byte[] buf, int pos, int b0) {
+        return (b0 | ((buf[pos + 1] & 0xFF) << 8)) >>> 2;
+    }
+
+    public static int varintWidth49(int b0) {
+        return b0 == 0 ? 9 : 4;
+    }
+
+    public static long readVarint249(byte[] buf, int pos, int lim) {
+        if (lim - pos >= 2) {
             int b0 = buf[pos] & 0xFF;
-            if ((b0 & 1) != 0) {
-                int len = b0 >>> 1;
-                int start = pos + 1;
-                if (lim - start >= len) {
-                    return (((long) start) << 32) | ((start + len) & 0xFFFF_FFFFL);
-                }
+            if ((b0 & 2) != 0) {
+                return (b0 | ((buf[pos + 1] & 0xFF) << 8)) >>> 2;
+            }
+        }
+        return readVarint4Or9(buf, pos, lim);
+    }
+
+    public static int varintWidth249(int b0) {
+        return (b0 & 2) != 0 ? 2 : (b0 == 0 ? 9 : 4);
+    }
+
+    public static long readStringSpan(byte[] buf, int pos, int lim) {
+        int b0;
+        if (pos < lim && ((b0 = buf[pos] & 0xFF) & 1) != 0) {
+            int end = pos + 1 + (b0 >>> 1);
+            if (end <= lim) {
+                return (((long) (pos + 1)) << 32) | (end & 0xFFFF_FFFFL);
             }
         }
         return PrefixVarint.readLengthSlicePacked(buf, pos, lim, 0);
     }
 
     public static long readSubMsgSpan(byte[] buf, int pos, int lim) {
-        if (lim - pos >= 2) {
-            int b0 = buf[pos] & 0xFF;
-            if ((b0 & 3) == 2) {
-                int len = Short.toUnsignedInt(PrefixVarint.getShortLE(buf, pos)) >>> 2;
-                int start = pos + 2;
-                if (lim - start >= len) {
-                    return (((long) start) << 32) | ((start + len) & 0xFFFF_FFFFL);
-                }
+        int b0;
+        if (lim - pos >= 2 && ((b0 = buf[pos] & 0xFF) & 3) == 2) {
+            int end = pos + 2 + ((b0 | ((buf[pos + 1] & 0xFF) << 8)) >>> 2);
+            if (end <= lim) {
+                return (((long) (pos + 2)) << 32) | (end & 0xFFFF_FFFFL);
             }
         }
         return PrefixVarint.readLengthSlicePacked(buf, pos, lim, 0);
     }
 
     public static long readLengthSpanMin2(byte[] buf, int pos, int lim) {
-        if (lim - pos >= 2) {
-            int b0 = buf[pos] & 0xFF;
-            if ((b0 & 3) == 2) {
-                int len = Short.toUnsignedInt(PrefixVarint.getShortLE(buf, pos)) >>> 2;
-                int start = pos + 2;
-                if (len >= 2 && lim - start >= len) {
-                    return (((long) start) << 32) | ((start + len) & 0xFFFF_FFFFL);
-                }
+        int b0;
+        if (lim - pos >= 2 && ((b0 = buf[pos] & 0xFF) & 3) == 2) {
+            int len = (b0 | ((buf[pos + 1] & 0xFF) << 8)) >>> 2;
+            int start = pos + 2;
+            if (len >= 2 && lim - start >= len) {
+                return (((long) start) << 32) | ((start + len) & 0xFFFF_FFFFL);
             }
         }
         return PrefixVarint.readLengthSlicePacked(buf, pos, lim, 2);
@@ -408,12 +422,39 @@ public final class OmniBufDecoder {
         return validateValue(buf, pos, lim, wireType, depth, maxNestingDepth, maxCollectionElements);
     }
 
+    private static int readUint32Slice1BSwar(byte[] b, int p, int lim, int[] out, int outIdx, int count) {
+        int i = 0;
+        while (count - i >= 8 && lim - p >= 8) {
+            long w = PrefixVarint.getLongLE(b, p);
+            if ((w & 0x0101_0101_0101_0101L) != 0x0101_0101_0101_0101L) {
+                break;
+            }
+            int base = outIdx + i;
+            out[base] = (int) ((w >>> 1) & 0x7FL);
+            out[base + 1] = (int) ((w >>> 9) & 0x7FL);
+            out[base + 2] = (int) ((w >>> 17) & 0x7FL);
+            out[base + 3] = (int) ((w >>> 25) & 0x7FL);
+            out[base + 4] = (int) ((w >>> 33) & 0x7FL);
+            out[base + 5] = (int) ((w >>> 41) & 0x7FL);
+            out[base + 6] = (int) ((w >>> 49) & 0x7FL);
+            out[base + 7] = (int) ((w >>> 57) & 0x7FL);
+            p += 8;
+            i += 8;
+        }
+        return i;
+    }
+
     public static int readUint32SliceInto(byte[] b, int p, int lim, IntArrayList dst, int count) {
         if (count > 0) {
             dst.ensureAdditional(count);
             int[] out = dst.rawArray();
             int outIdx = dst.size();
-            for (int i = 0; i < count; i++) {
+            int i = 0;
+            if (count >= 8) {
+                i = readUint32Slice1BSwar(b, p, lim, out, outIdx, count);
+                p += i;
+            }
+            for (; i < count; i++) {
                 if (p < lim) {
                     int b0 = b[p] & 0xFF;
                     if ((b0 & 1) != 0) {

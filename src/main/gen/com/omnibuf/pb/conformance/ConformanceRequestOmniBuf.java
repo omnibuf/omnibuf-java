@@ -97,33 +97,131 @@ public final class ConformanceRequestOmniBuf {
     }
 
     public static byte[] marshal(OmniBufConformanceRequest msg) {
-        return marshal(msg, MarshalOptions.DEFAULT);
-    }
-
-    public static byte[] marshal(OmniBufConformanceRequest msg, MarshalOptions options) {
         if (msg == null) {
             throw new com.omnibuf.OmniBufException("omnibuf: cannot marshal null ConformanceRequest");
         }
-        MarshalOptions opts = options == null ? MarshalOptions.DEFAULT : options;
+        CodecPool.Scratch scratch = CodecPool.acquireScratch();
+        int end;
+        try {
+            byte[] dst = scratch.buf;
+            end = encodeInto(dst, 0, msg);
+            if (end >= 0) {
+                return java.util.Arrays.copyOf(dst, end);
+            }
+        } finally {
+            scratch.release();
+        }
+        return marshalLarge(msg);
+    }
+
+    private static byte[] marshalLarge(OmniBufConformanceRequest msg) {
         com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();
         try {
-            if (opts.selfDescribing()) {
+            long estSize = estimateAsciiSizeLong(msg);
+            if (estSize > 0L && estSize <= Integer.MAX_VALUE - 64L) {
+                byte[] out = new byte[(int) estSize];
+                enc.beginDirect(out);
+                encode(enc, msg, true);
+                return enc.finishDirect(out);
+            }
+            encode(enc, msg, true);
+            return enc.toByteArray();
+        } finally {
+            CodecPool.releaseEncoder(enc);
+        }
+    }
+
+    public static byte[] marshal(OmniBufConformanceRequest msg, MarshalOptions options) {
+        if (options == null || (!options.selfDescribing() && options.deterministic())) {
+            return marshal(msg);
+        }
+        if (msg == null) {
+            throw new com.omnibuf.OmniBufException("omnibuf: cannot marshal null ConformanceRequest");
+        }
+        com.omnibuf.wire.OmniBufEncoder enc = CodecPool.acquireEncoder();
+        try {
+            if (options.selfDescribing()) {
                 if (isCyclicSchema()) {
                     SchemaMeta dyn = instanceSchemaMeta(msg, 1);
                     if (dyn != null) {
-                        dyn.writeField0(enc, opts.deterministic());
+                        dyn.writeField0(enc, options.deterministic());
                     }
-                } else if (opts.deterministic()) {
+                } else if (options.deterministic()) {
                     enc.writeRawBytes(field0Bytes());
                 } else {
                     schemaMeta().writeField0(enc, false);
                 }
             }
-            encode(enc, msg, opts.deterministic());
+            encode(enc, msg, options.deterministic());
             return enc.toByteArray();
         } finally {
             CodecPool.releaseEncoder(enc);
         }
+    }
+
+    public static int encodeInto(byte[] dst, int p, OmniBufConformanceRequest msg) {
+        if (p > 16354) {
+            return -1;
+        }
+        dst[p++] = (byte) 0x35;
+        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.testName);
+        if (p < 0) { return -1; }
+        dst[p++] = (byte) 0x55;
+        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.messageType);
+        if (p < 0) { return -1; }
+        dst[p++] = (byte) 0x63;
+        p = PrefixVarint.writeUint32(dst, p, (msg.tier << 1) ^ (msg.tier >> 31));
+        dst[p++] = (byte) 0x83;
+        p = PrefixVarint.writeUint32(dst, p, (msg.requestedOutputFormat << 1) ^ (msg.requestedOutputFormat >> 31));
+        dst[p++] = (byte) 0xb7;
+        {
+            byte[] b = msg.omnibufPayload;
+            int bl = b == null ? 0 : b.length;
+            if (bl > 16_383 || p + bl + 9 > 16_383) { return -1; }
+            p = PrefixVarint.writeUint32(dst, p, bl);
+            if (bl > 0) {
+                System.arraycopy(b, 0, dst, p, bl);
+                p += bl;
+            }
+        }
+        dst[p++] = (byte) 0xd5;
+        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.jsonPayload);
+        if (p < 0) { return -1; }
+        dst[p++] = msg.selfDescribing ? (byte) 0xe7 : (byte) 0xe5;
+        PrefixVarint.setShortLE(dst, p, msg.testOpaqueSplice ? (short) 0x20e : (short) 0x20a);
+        p += 2;
+        PrefixVarint.setShortLE(dst, p, msg.testOpaqueSpliceShrink ? (short) 0x24e : (short) 0x24a);
+        p += 2;
+        return p <= 16_383 ? p : -1;
+    }
+
+    public static long estimateAsciiSizeLong(OmniBufConformanceRequest msg) {
+        if (msg == null) {
+            return 0L;
+        }
+        long size = 0L;
+        {
+            int sl = msg.testName == null ? 0 : msg.testName.length();
+            size += 1L + PrefixVarint.encodedLength32(sl) + (long) sl;
+        }
+        {
+            int sl = msg.messageType == null ? 0 : msg.messageType.length();
+            size += 1L + PrefixVarint.encodedLength32(sl) + (long) sl;
+        }
+        size += 1L + PrefixVarint.encodedLength32((msg.tier << 1) ^ (msg.tier >> 31));
+        size += 1L + PrefixVarint.encodedLength32((msg.requestedOutputFormat << 1) ^ (msg.requestedOutputFormat >> 31));
+        {
+            int bl = msg.omnibufPayload == null ? 0 : msg.omnibufPayload.length;
+            size += 1L + PrefixVarint.encodedLength32(bl) + (long) bl;
+        }
+        {
+            int sl = msg.jsonPayload == null ? 0 : msg.jsonPayload.length();
+            size += 1L + PrefixVarint.encodedLength32(sl) + (long) sl;
+        }
+        size += 1L;
+        size += 2L;
+        size += 2L;
+        return size;
     }
 
     public static final int MIN_ENCODED_BYTES = 17;
@@ -160,7 +258,7 @@ public final class ConformanceRequestOmniBuf {
         enc.writeString1BTag((byte) 0x35, msg.testName);
         enc.writeString1BTag((byte) 0x55, msg.messageType);
         {
-            byte[] dst = enc.ensureFree(20);
+            byte[] dst = enc.ensureFree(2 + PrefixVarint.encodedLength32((msg.tier << 1) ^ (msg.tier >> 31)) + PrefixVarint.encodedLength32((msg.requestedOutputFormat << 1) ^ (msg.requestedOutputFormat >> 31)));
             int p = enc.rawPosition();
             dst[p++] = (byte) 0x63;
             p = PrefixVarint.write(dst, p, PrefixVarint.encodeZigZag32(msg.tier));
@@ -183,7 +281,17 @@ public final class ConformanceRequestOmniBuf {
     }
 
     public static OmniBufConformanceRequest unmarshal(byte[] data) {
-        return unmarshal(data, UnmarshalOptions.DEFAULT);
+        if (data == null) {
+            throw new com.omnibuf.OmniBufException("omnibuf: null packet buffer");
+        }
+        if (data.length > UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES) {
+            throw new com.omnibuf.OmniBufException(
+                "omnibuf: packet length " + data.length + " exceeds maxMessageBytes (" + UnmarshalOptions.DEFAULT_MAX_MESSAGE_BYTES + ")"
+            );
+        }
+        OmniBufConformanceRequest out = new OmniBufConformanceRequest();
+        decodeSlice(data, 0, data.length, out, 0, UnmarshalOptions.DEFAULT_MAX_NESTING_DEPTH, UnmarshalOptions.DEFAULT_MAX_COLLECTION_ELEMENTS);
+        return out;
     }
 
     public static OmniBufConformanceRequest unmarshal(byte[] data, UnmarshalOptions options) {
@@ -258,18 +366,16 @@ public final class ConformanceRequestOmniBuf {
             pos++;
             {
                 long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                int ss = (int) (sp >>> 32);
                 pos = (int) sp;
-                target.testName = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                target.testName = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
             }
         }
         if (pos < lim && buf[pos] == (byte) 0x55) {
             pos++;
             {
                 long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                int ss = (int) (sp >>> 32);
                 pos = (int) sp;
-                target.messageType = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                target.messageType = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
             }
         }
         if (pos < lim && buf[pos] == (byte) 0x63) {
@@ -279,13 +385,13 @@ public final class ConformanceRequestOmniBuf {
                 int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                 if ((vb0 & 1) != 0) {
                     v = vb0 >>> 1;
-                    pos += 1;
+                    pos++;
                 } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                    v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                    v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                     pos += 2;
                 } else {
                     v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                    pos += (vb0 == 0 ? 9 : 4);
+                    pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                 }
             }
             target.tier = PrefixVarint.decodeZigZag32(v);
@@ -297,13 +403,13 @@ public final class ConformanceRequestOmniBuf {
                 int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                 if ((vb0 & 1) != 0) {
                     v = vb0 >>> 1;
-                    pos += 1;
+                    pos++;
                 } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                    v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                    v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                     pos += 2;
                 } else {
                     v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                    pos += (vb0 == 0 ? 9 : 4);
+                    pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                 }
             }
             target.requestedOutputFormat = PrefixVarint.decodeZigZag32(v);
@@ -320,20 +426,19 @@ public final class ConformanceRequestOmniBuf {
             pos++;
             {
                 long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                int ss = (int) (sp >>> 32);
                 pos = (int) sp;
-                target.jsonPayload = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                target.jsonPayload = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
             }
         }
         if (pos < lim && (buf[pos] | 2) == (byte) 0xe7) {
             target.selfDescribing = (buf[pos++] & 2) != 0;
         }
-        if (lim - pos >= 2 && (PrefixVarint.getShortLE(buf, pos) | 4) == (short) 0x20e) {
-            target.testOpaqueSplice = (PrefixVarint.getShortLE(buf, pos) & 4) != 0;
+        if (lim - pos >= 2 && (buf[pos] | 4) == (byte) 0xe && buf[pos + 1] == (byte) 0x2) {
+            target.testOpaqueSplice = (buf[pos] & 4) != 0;
             pos += 2;
         }
-        if (lim - pos >= 2 && (PrefixVarint.getShortLE(buf, pos) | 4) == (short) 0x24e) {
-            target.testOpaqueSpliceShrink = (PrefixVarint.getShortLE(buf, pos) & 4) != 0;
+        if (lim - pos >= 2 && (buf[pos] | 4) == (byte) 0x4e && buf[pos + 1] == (byte) 0x2) {
+            target.testOpaqueSpliceShrink = (buf[pos] & 4) != 0;
             pos += 2;
         }
         if (pos < lim) {
@@ -368,9 +473,8 @@ public final class ConformanceRequestOmniBuf {
                     if (wt == WireType.WIRE_STRING) {
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.testName = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.testName = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
@@ -380,9 +484,8 @@ public final class ConformanceRequestOmniBuf {
                     if (wt == WireType.WIRE_STRING) {
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.messageType = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.messageType = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);
@@ -395,13 +498,13 @@ public final class ConformanceRequestOmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.tier = PrefixVarint.decodeZigZag32(v);
@@ -416,13 +519,13 @@ public final class ConformanceRequestOmniBuf {
                             int vb0 = pos < lim ? (buf[pos] & 0xFF) : 8;
                             if ((vb0 & 1) != 0) {
                                 v = vb0 >>> 1;
-                                pos += 1;
+                                pos++;
                             } else if ((vb0 & 2) != 0 && lim - pos >= 2) {
-                                v = Short.toUnsignedLong(PrefixVarint.getShortLE(buf, pos)) >>> 2;
+                                v = com.omnibuf.wire.OmniBufDecoder.readVarint2(buf, pos, vb0);
                                 pos += 2;
                             } else {
                                 v = com.omnibuf.wire.OmniBufDecoder.readVarint4Or9(buf, pos, lim);
-                                pos += (vb0 == 0 ? 9 : 4);
+                                pos += com.omnibuf.wire.OmniBufDecoder.varintWidth49(vb0);
                             }
                         }
                         target.requestedOutputFormat = PrefixVarint.decodeZigZag32(v);
@@ -445,9 +548,8 @@ public final class ConformanceRequestOmniBuf {
                     if (wt == WireType.WIRE_STRING) {
                         {
                             long sp = com.omnibuf.wire.OmniBufDecoder.readStringSpan(buf, pos, lim);
-                            int ss = (int) (sp >>> 32);
                             pos = (int) sp;
-                            target.jsonPayload = (com.omnibuf.wire.Utf8Validator.decodeStrictUnchecked(buf, ss, pos - ss));
+                            target.jsonPayload = (com.omnibuf.wire.Utf8Validator.decodeSpan(buf, sp));
                         }
                     } else {
                         pos = com.omnibuf.wire.OmniBufDecoder.skipOrValidateUnknownSlice(buf, pos, lim, fnum, wt, depth, maxDepth, maxElems);

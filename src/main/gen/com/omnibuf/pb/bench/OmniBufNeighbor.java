@@ -63,7 +63,7 @@ public final class OmniBufNeighbor {
     }
 
     public byte[] marshal() {
-        return NeighborOmniBuf.marshal(this, MarshalOptions.DEFAULT);
+        return NeighborOmniBuf.marshal(this);
     }
 
     public byte[] marshal(MarshalOptions options) {
