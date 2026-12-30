@@ -42,7 +42,7 @@
     <maven.compiler.release>21</maven.compiler.release>
     <protobuf.version>4.37.1</protobuf.version>
     <jackson.version>2.23.1</jackson.version>
-    <msgpack.jackson.version>0.9.12</msgpack.jackson.version>
+    <msgpack.jackson.version>0.9.15</msgpack.jackson.version>
     <flatbuffers.version>25.2.10</flatbuffers.version>
     <grpc.version>1.86.0</grpc.version>
     <junit.version>6.1.3</junit.version>
@@ -238,7 +238,7 @@
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-source-plugin</artifactId>
-            <version>3.4.0</version>
+            <version>3.5.0</version>
             <executions>
               <execution>
                 <id>attach-sources</id>
