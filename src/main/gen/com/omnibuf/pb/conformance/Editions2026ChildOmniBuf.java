@@ -90,7 +90,7 @@ public final class Editions2026ChildOmniBuf {
         int end;
         try {
             byte[] dst = scratch.buf;
-            end = encodeInto(dst, 0, msg);
+            end = encodeInto(scratch, dst, 0, msg);
             if (end >= 0) {
                 return java.util.Arrays.copyOf(dst, end);
             }
@@ -145,7 +145,7 @@ public final class Editions2026ChildOmniBuf {
         }
     }
 
-    public static int encodeInto(byte[] dst, int p, OmniBufEditions2026Child msg) {
+    public static int encodeInto(CodecPool.Scratch scratch, byte[] dst, int p, OmniBufEditions2026Child msg) {
         if (p > 16372) {
             return -1;
         }
@@ -154,8 +154,7 @@ public final class Editions2026ChildOmniBuf {
             p = PrefixVarint.writeUint32(dst, p, (msg.id << 1) ^ (msg.id >> 31));
         }
         if (msg.has_note) {
-            dst[p++] = (byte) 0x55;
-            p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.note);
+            p = scratch.writeTaggedString1BBounded(p, 0x55, msg.note);
             if (p < 0) { return -1; }
         }
         return p <= 16_383 ? p : -1;

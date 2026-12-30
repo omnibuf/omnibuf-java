@@ -94,7 +94,7 @@ public final class AllTypesSubMsgOmniBuf {
         int end;
         try {
             byte[] dst = scratch.buf;
-            end = encodeInto(dst, 0, msg);
+            end = encodeInto(scratch, dst, 0, msg);
             if (end >= 0) {
                 return java.util.Arrays.copyOf(dst, end);
             }
@@ -149,14 +149,13 @@ public final class AllTypesSubMsgOmniBuf {
         }
     }
 
-    public static int encodeInto(byte[] dst, int p, OmniBufAllTypesSubMsg msg) {
+    public static int encodeInto(CodecPool.Scratch scratch, byte[] dst, int p, OmniBufAllTypesSubMsg msg) {
         if (p > 16361) {
             return -1;
         }
         dst[p++] = (byte) 0x21;
         p = PrefixVarint.writeUint32(dst, p, msg.id);
-        dst[p++] = (byte) 0x55;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.label);
+        p = scratch.writeTaggedString1BBounded(p, 0x55, msg.label);
         if (p < 0) { return -1; }
         dst[p++] = msg.flag ? (byte) 0x67 : (byte) 0x65;
         dst[p++] = (byte) 0x83;

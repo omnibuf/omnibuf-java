@@ -98,7 +98,7 @@ public final class LocationOmniBuf {
         int end;
         try {
             byte[] dst = scratch.buf;
-            end = encodeInto(dst, 0, msg);
+            end = encodeInto(scratch, dst, 0, msg);
             if (end >= 0) {
                 return java.util.Arrays.copyOf(dst, end);
             }
@@ -153,18 +153,15 @@ public final class LocationOmniBuf {
         }
     }
 
-    public static int encodeInto(byte[] dst, int p, OmniBufLocation msg) {
+    public static int encodeInto(CodecPool.Scratch scratch, byte[] dst, int p, OmniBufLocation msg) {
         if (p > 16360) {
             return -1;
         }
-        dst[p++] = (byte) 0x35;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.region);
+        p = scratch.writeTaggedString1BBounded(p, 0x35, msg.region);
         if (p < 0) { return -1; }
-        dst[p++] = (byte) 0x55;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.datacenter);
+        p = scratch.writeTaggedString1BBounded(p, 0x55, msg.datacenter);
         if (p < 0) { return -1; }
-        dst[p++] = (byte) 0x75;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.city);
+        p = scratch.writeTaggedString1BBounded(p, 0x75, msg.city);
         if (p < 0) { return -1; }
         dst[p++] = (byte) 0x81;
         p = PrefixVarint.writeUint32(dst, p, msg.rack);

@@ -98,7 +98,7 @@ public final class ConformanceResponseOmniBuf {
         int end;
         try {
             byte[] dst = scratch.buf;
-            end = encodeInto(dst, 0, msg);
+            end = encodeInto(scratch, dst, 0, msg);
             if (end >= 0) {
                 return java.util.Arrays.copyOf(dst, end);
             }
@@ -153,21 +153,17 @@ public final class ConformanceResponseOmniBuf {
         }
     }
 
-    public static int encodeInto(byte[] dst, int p, OmniBufConformanceResponse msg) {
+    public static int encodeInto(CodecPool.Scratch scratch, byte[] dst, int p, OmniBufConformanceResponse msg) {
         if (p > 16377) {
             return -1;
         }
-        dst[p++] = (byte) 0x35;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.parseError);
+        p = scratch.writeTaggedString1BBounded(p, 0x35, msg.parseError);
         if (p < 0) { return -1; }
-        dst[p++] = (byte) 0x55;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.serializeError);
+        p = scratch.writeTaggedString1BBounded(p, 0x55, msg.serializeError);
         if (p < 0) { return -1; }
-        dst[p++] = (byte) 0x75;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.runtimeError);
+        p = scratch.writeTaggedString1BBounded(p, 0x75, msg.runtimeError);
         if (p < 0) { return -1; }
-        dst[p++] = (byte) 0x95;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.skipped);
+        p = scratch.writeTaggedString1BBounded(p, 0x95, msg.skipped);
         if (p < 0) { return -1; }
         dst[p++] = (byte) 0xb7;
         {
@@ -180,8 +176,7 @@ public final class ConformanceResponseOmniBuf {
                 p += bl;
             }
         }
-        dst[p++] = (byte) 0xd5;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.jsonPayload);
+        p = scratch.writeTaggedString1BBounded(p, 0xd5, msg.jsonPayload);
         if (p < 0) { return -1; }
         return p <= 16_383 ? p : -1;
     }

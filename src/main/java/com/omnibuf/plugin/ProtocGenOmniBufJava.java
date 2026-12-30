@@ -1830,7 +1830,7 @@ public final class ProtocGenOmniBufJava {
             sb.append("        int end;\n");
             sb.append("        try {\n");
             sb.append("            byte[] dst = scratch.buf;\n");
-            sb.append("            end = encodeInto(dst, 0, msg);\n");
+            sb.append("            end = encodeInto(scratch, dst, 0, msg);\n");
             sb.append("            if (end >= 0) {\n");
             sb.append("                return java.util.Arrays.copyOf(dst, end);\n");
             sb.append("            }\n");
@@ -2293,8 +2293,9 @@ public final class ProtocGenOmniBufJava {
         if (fnum < 8) {
             sb.append(indent).append("dst[p++] = ").append(tag1BLiteral(fnum, wt)).append(";\n");
         } else if (fnum < 1024) {
-            sb.append(indent).append("dst[p++] = ").append(tag2BLoLiteral(fnum, wt)).append(";\n");
-            sb.append(indent).append("dst[p++] = ").append(tag2BHiLiteral(fnum, wt)).append(";\n");
+            sb.append(indent).append("PrefixVarint.setShortLE(dst, p, ")
+                .append(tag2BLiteral(fnum, wt)).append(");\n");
+            sb.append(indent).append("p += 2;\n");
         } else if (fnum < 33_554_432) {
             sb.append(indent).append("PrefixVarint.setIntLE(dst, p, ")
                 .append(tag4BLiteral(fnum, wt)).append(");\n");
@@ -2324,8 +2325,9 @@ public final class ProtocGenOmniBufJava {
             }
         }
 
-        // 1. encodeInto(byte[] dst, int p, msg): single-pass bounded scratch encoder (returns -1 if > 16_383B)
-        sb.append("    public static int encodeInto(byte[] dst, int p, ").append(info.modelClass()).append(" msg) {\n");
+        // 1. encodeInto(scratch, dst, p, msg): single-pass bounded scratch encoder (returns -1 if > 16_383B)
+        sb.append("    public static int encodeInto(CodecPool.Scratch scratch, byte[] dst, int p, ")
+            .append(info.modelClass()).append(" msg) {\n");
         if (fixedScalarMax > 900) {
             sb.append("        return -1;\n");
             sb.append("    }\n\n");
@@ -2514,26 +2516,27 @@ public final class ProtocGenOmniBufJava {
             sb.append(indent).append("    var ").append(lv).append(" = ").append(ref).append(";\n");
             sb.append(indent).append("    int n = ").append(lv).append(" == null ? 0 : ").append(lv).append(".size();\n");
             switch (t) {
-                case TYPE_BOOL -> sb.append(indent).append("    if (n > 16_383 || p + 16 + n > 16_383) { return -1; }\n");
-                case TYPE_FIXED32, TYPE_SFIXED32, TYPE_FLOAT -> sb.append(indent).append("    if (n > 4_095 || p + 16 + (n << 2) > 16_383) { return -1; }\n");
-                case TYPE_FIXED64, TYPE_SFIXED64, TYPE_DOUBLE -> sb.append(indent).append("    if (n > 2_047 || p + 16 + (n << 3) > 16_383) { return -1; }\n");
-                case TYPE_STRING, TYPE_BYTES, TYPE_MESSAGE -> sb.append(indent).append("    if (n > 16_383 || p + 16 > 16_383) { return -1; }\n");
-                default -> sb.append(indent).append("    if (n > 1_820 || p + 16 + n * 9 > 16_383) { return -1; }\n");
+                case TYPE_BOOL -> sb.append(indent).append("    if (n > 16_383 || p + n > 16_367) { return -1; }\n");
+                case TYPE_FIXED32, TYPE_SFIXED32, TYPE_FLOAT -> sb.append(indent).append("    if (n > 4_095 || p + (n << 2) > 16_367) { return -1; }\n");
+                case TYPE_FIXED64, TYPE_SFIXED64, TYPE_DOUBLE -> sb.append(indent).append("    if (n > 2_047 || p + (n << 3) > 16_367) { return -1; }\n");
+                case TYPE_STRING, TYPE_BYTES, TYPE_MESSAGE -> sb.append(indent).append("    if (n > 16_383 || p > 16_367) { return -1; }\n");
+                default -> sb.append(indent).append("    if (n > 1_820 || p + n * 9 > 16_367) { return -1; }\n");
             }
             emitConstTagWriteToDst(sb, fnum, WireType.WIRE_ARRAY, indent + "    ");
             sb.append(indent).append("    int lenPos = p;\n");
-            sb.append(indent).append("    dst[p + 2] = (byte) ").append(elemWT).append(";\n");
             sb.append(indent).append("    if (n <= 127) {\n");
-            sb.append(indent).append("        dst[p + 3] = (byte) ((n << 1) | 1);\n");
+            sb.append(indent).append("        PrefixVarint.setShortLE(dst, p + 2, (short) (")
+                .append(elemWT).append(" | (((n << 1) | 1) << 8)));\n");
             sb.append(indent).append("        p += 4;\n");
             sb.append(indent).append("    } else {\n");
+            sb.append(indent).append("        dst[p + 2] = (byte) ").append(elemWT).append(";\n");
             sb.append(indent).append("        PrefixVarint.writeOverlong2Byte(dst, p + 3, n);\n");
             sb.append(indent).append("        p += 5;\n");
             sb.append(indent).append("    }\n");
             switch (t) {
                 case TYPE_STRING -> {
                     sb.append(indent).append("    for (int i = 0; i < n; i++) {\n");
-                    sb.append(indent).append("        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, ").append(lv).append(".get(i));\n");
+                    sb.append(indent).append("        p = scratch.writeStringBounded(p, ").append(lv).append(".get(i));\n");
                     sb.append(indent).append("        if (p < 0) { return -1; }\n");
                     sb.append(indent).append("    }\n");
                 }
@@ -2673,10 +2676,14 @@ public final class ProtocGenOmniBufJava {
                     String subCodec = f.subMessage().qualifiedCodec();
                     sb.append(indent).append("    for (int i = 0; i < n; i++) {\n");
                     sb.append(indent).append("        ").append(subModel).append(" elem = ").append(lv).append(".get(i);\n");
-                    sb.append(indent).append("        if (p + 2 > 16_383) { return -1; }\n");
                     sb.append(indent).append("        int elemLenPos = p;\n");
-                    sb.append(indent).append("        p = elem != null ? ").append(subCodec).append(".encodeInto(dst, p + 2, elem) : p + 2;\n");
-                    sb.append(indent).append("        if (p < 0) { return -1; }\n");
+                    sb.append(indent).append("        if (elem != null) {\n");
+                    sb.append(indent).append("            p = ").append(subCodec).append(".encodeInto(scratch, dst, p + 2, elem);\n");
+                    sb.append(indent).append("            if (p < 0) { return -1; }\n");
+                    sb.append(indent).append("        } else {\n");
+                    sb.append(indent).append("            if (p + 2 > 16_383) { return -1; }\n");
+                    sb.append(indent).append("            p += 2;\n");
+                    sb.append(indent).append("        }\n");
                     sb.append(indent).append("        PrefixVarint.writeOverlong2Byte(dst, elemLenPos, p - (elemLenPos + 2));\n");
                     sb.append(indent).append("    }\n");
                 }
@@ -2692,10 +2699,9 @@ public final class ProtocGenOmniBufJava {
             sb.append(indent).append("{\n");
             sb.append(indent).append("    ").append(subModel).append(" sub = ").append(ref).append(";\n");
             sb.append(indent).append("    if (sub != null) {\n");
-            sb.append(indent).append("        if (p + 12 > 16_383) { return -1; }\n");
             emitConstTagWriteToDst(sb, fnum, WireType.WIRE_SUB_MSG, indent + "        ");
             sb.append(indent).append("        int lenPos = p;\n");
-            sb.append(indent).append("        p = ").append(subCodec).append(".encodeInto(dst, p + 2, sub);\n");
+            sb.append(indent).append("        p = ").append(subCodec).append(".encodeInto(scratch, dst, p + 2, sub);\n");
             sb.append(indent).append("        if (p < 0) { return -1; }\n");
             sb.append(indent).append("        PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));\n");
             sb.append(indent).append("    }\n");
@@ -2703,8 +2709,16 @@ public final class ProtocGenOmniBufJava {
             return;
         }
         if (t == Type.TYPE_STRING) {
+            if (fnum < 8) {
+                int tagByte = ((((fnum << 4) | WireType.WIRE_STRING) << 1) | 1) & 0xFF;
+                sb.append(indent)
+                    .append("p = scratch.writeTaggedString1BBounded(p, 0x")
+                    .append(Integer.toHexString(tagByte)).append(", ").append(ref).append(");\n");
+                sb.append(indent).append("if (p < 0) { return -1; }\n");
+                return;
+            }
             emitConstTagWriteToDst(sb, fnum, WireType.WIRE_STRING, indent);
-            sb.append(indent).append("p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, ").append(ref).append(");\n");
+            sb.append(indent).append("p = scratch.writeStringBounded(p, ").append(ref).append(");\n");
             sb.append(indent).append("if (p < 0) { return -1; }\n");
             return;
         }

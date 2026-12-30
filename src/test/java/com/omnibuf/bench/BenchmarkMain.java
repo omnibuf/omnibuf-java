@@ -20,6 +20,7 @@ import com.omnibuf.pb.bench.OpaqueLocation;
 import com.omnibuf.pb.bench.OpaquePeerUpdate;
 import com.omnibuf.pb.bench.PeerUpdate;
 import com.omnibuf.pb.bench.PeerUpdateOmniBuf;
+import com.omnibuf.wire.IntArrayList;
 import com.omnibuf.wire.PrefixVarint;
 import com.omnibuf.wire.Utf8Validator;
 import java.io.BufferedReader;
@@ -953,7 +954,7 @@ public final class BenchmarkMain {
             .setRssiDbm(-62)
             .setCpuLoad(0.42875d)
             .setTags(new ArrayList<>(List.of("tier1", "ebgp", "eu-central", "ixp-de-cix")))
-            .setPrefixes(new ArrayList<>(SAMPLE_PREFIXES_U32))
+            .setPrefixes(new IntArrayList(SAMPLE_PREFIXES_U32))
             .setLocation(
                 new OmniBufLocation()
                     .setRegion("eu-central-1")

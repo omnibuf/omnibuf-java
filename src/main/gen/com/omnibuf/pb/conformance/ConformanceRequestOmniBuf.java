@@ -104,7 +104,7 @@ public final class ConformanceRequestOmniBuf {
         int end;
         try {
             byte[] dst = scratch.buf;
-            end = encodeInto(dst, 0, msg);
+            end = encodeInto(scratch, dst, 0, msg);
             if (end >= 0) {
                 return java.util.Arrays.copyOf(dst, end);
             }
@@ -159,15 +159,13 @@ public final class ConformanceRequestOmniBuf {
         }
     }
 
-    public static int encodeInto(byte[] dst, int p, OmniBufConformanceRequest msg) {
+    public static int encodeInto(CodecPool.Scratch scratch, byte[] dst, int p, OmniBufConformanceRequest msg) {
         if (p > 16354) {
             return -1;
         }
-        dst[p++] = (byte) 0x35;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.testName);
+        p = scratch.writeTaggedString1BBounded(p, 0x35, msg.testName);
         if (p < 0) { return -1; }
-        dst[p++] = (byte) 0x55;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.messageType);
+        p = scratch.writeTaggedString1BBounded(p, 0x55, msg.messageType);
         if (p < 0) { return -1; }
         dst[p++] = (byte) 0x63;
         p = PrefixVarint.writeUint32(dst, p, (msg.tier << 1) ^ (msg.tier >> 31));
@@ -184,8 +182,7 @@ public final class ConformanceRequestOmniBuf {
                 p += bl;
             }
         }
-        dst[p++] = (byte) 0xd5;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.jsonPayload);
+        p = scratch.writeTaggedString1BBounded(p, 0xd5, msg.jsonPayload);
         if (p < 0) { return -1; }
         dst[p++] = msg.selfDescribing ? (byte) 0xe7 : (byte) 0xe5;
         PrefixVarint.setShortLE(dst, p, msg.testOpaqueSplice ? (short) 0x20e : (short) 0x20a);

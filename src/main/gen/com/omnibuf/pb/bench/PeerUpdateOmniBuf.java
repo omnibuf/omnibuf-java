@@ -136,7 +136,7 @@ public final class PeerUpdateOmniBuf {
         int end;
         try {
             byte[] dst = scratch.buf;
-            end = encodeInto(dst, 0, msg);
+            end = encodeInto(scratch, dst, 0, msg);
             if (end >= 0) {
                 return java.util.Arrays.copyOf(dst, end);
             }
@@ -191,14 +191,13 @@ public final class PeerUpdateOmniBuf {
         }
     }
 
-    public static int encodeInto(byte[] dst, int p, OmniBufPeerUpdate msg) {
+    public static int encodeInto(CodecPool.Scratch scratch, byte[] dst, int p, OmniBufPeerUpdate msg) {
         if (p > 16324) {
             return -1;
         }
         dst[p++] = (byte) 0x21;
         p = PrefixVarint.writeUint32(dst, p, msg.asn);
-        dst[p++] = (byte) 0x55;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.routerId);
+        p = scratch.writeTaggedString1BBounded(p, 0x55, msg.routerId);
         if (p < 0) { return -1; }
         dst[p++] = msg.active ? (byte) 0x67 : (byte) 0x65;
         dst[p++] = (byte) 0x81;
@@ -211,19 +210,19 @@ public final class PeerUpdateOmniBuf {
         {
             var l7 = msg.tags;
             int n = l7 == null ? 0 : l7.size();
-            if (n > 16_383 || p + 16 > 16_383) { return -1; }
+            if (n > 16_383 || p > 16_367) { return -1; }
             dst[p++] = (byte) 0xfb;
             int lenPos = p;
-            dst[p + 2] = (byte) WireType.WIRE_STRING;
             if (n <= 127) {
-                dst[p + 3] = (byte) ((n << 1) | 1);
+                PrefixVarint.setShortLE(dst, p + 2, (short) (WireType.WIRE_STRING | (((n << 1) | 1) << 8)));
                 p += 4;
             } else {
+                dst[p + 2] = (byte) WireType.WIRE_STRING;
                 PrefixVarint.writeOverlong2Byte(dst, p + 3, n);
                 p += 5;
             }
             for (int i = 0; i < n; i++) {
-                p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, l7.get(i));
+                p = scratch.writeStringBounded(p, l7.get(i));
                 if (p < 0) { return -1; }
             }
             PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));
@@ -231,15 +230,15 @@ public final class PeerUpdateOmniBuf {
         {
             var l8 = msg.prefixes;
             int n = l8 == null ? 0 : l8.size();
-            if (n > 1_820 || p + 16 + n * 9 > 16_383) { return -1; }
-            dst[p++] = (byte) 0x36;
-            dst[p++] = (byte) 0x2;
+            if (n > 1_820 || p + n * 9 > 16_367) { return -1; }
+            PrefixVarint.setShortLE(dst, p, (short) 0x236);
+            p += 2;
             int lenPos = p;
-            dst[p + 2] = (byte) WireType.WIRE_UINT;
             if (n <= 127) {
-                dst[p + 3] = (byte) ((n << 1) | 1);
+                PrefixVarint.setShortLE(dst, p + 2, (short) (WireType.WIRE_UINT | (((n << 1) | 1) << 8)));
                 p += 4;
             } else {
+                dst[p + 2] = (byte) WireType.WIRE_UINT;
                 PrefixVarint.writeOverlong2Byte(dst, p + 3, n);
                 p += 5;
             }
@@ -259,11 +258,10 @@ public final class PeerUpdateOmniBuf {
         {
             com.omnibuf.pb.bench.OmniBufLocation sub = msg.location;
             if (sub != null) {
-                if (p + 12 > 16_383) { return -1; }
-                dst[p++] = (byte) 0x72;
-                dst[p++] = (byte) 0x2;
+                PrefixVarint.setShortLE(dst, p, (short) 0x272);
+                p += 2;
                 int lenPos = p;
-                p = com.omnibuf.pb.bench.LocationOmniBuf.encodeInto(dst, p + 2, sub);
+                p = com.omnibuf.pb.bench.LocationOmniBuf.encodeInto(scratch, dst, p + 2, sub);
                 if (p < 0) { return -1; }
                 PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));
             }
@@ -271,30 +269,34 @@ public final class PeerUpdateOmniBuf {
         {
             var l10 = msg.neighbors;
             int n = l10 == null ? 0 : l10.size();
-            if (n > 16_383 || p + 16 > 16_383) { return -1; }
-            dst[p++] = (byte) 0xb6;
-            dst[p++] = (byte) 0x2;
+            if (n > 16_383 || p > 16_367) { return -1; }
+            PrefixVarint.setShortLE(dst, p, (short) 0x2b6);
+            p += 2;
             int lenPos = p;
-            dst[p + 2] = (byte) WireType.WIRE_SUB_MSG;
             if (n <= 127) {
-                dst[p + 3] = (byte) ((n << 1) | 1);
+                PrefixVarint.setShortLE(dst, p + 2, (short) (WireType.WIRE_SUB_MSG | (((n << 1) | 1) << 8)));
                 p += 4;
             } else {
+                dst[p + 2] = (byte) WireType.WIRE_SUB_MSG;
                 PrefixVarint.writeOverlong2Byte(dst, p + 3, n);
                 p += 5;
             }
             for (int i = 0; i < n; i++) {
                 com.omnibuf.pb.bench.OmniBufNeighbor elem = l10.get(i);
-                if (p + 2 > 16_383) { return -1; }
                 int elemLenPos = p;
-                p = elem != null ? com.omnibuf.pb.bench.NeighborOmniBuf.encodeInto(dst, p + 2, elem) : p + 2;
-                if (p < 0) { return -1; }
+                if (elem != null) {
+                    p = com.omnibuf.pb.bench.NeighborOmniBuf.encodeInto(scratch, dst, p + 2, elem);
+                    if (p < 0) { return -1; }
+                } else {
+                    if (p + 2 > 16_383) { return -1; }
+                    p += 2;
+                }
                 PrefixVarint.writeOverlong2Byte(dst, elemLenPos, p - (elemLenPos + 2));
             }
             PrefixVarint.writeOverlong2Byte(dst, lenPos, p - (lenPos + 2));
         }
-        dst[p++] = (byte) 0xc2;
-        dst[p++] = (byte) 0x2;
+        PrefixVarint.setShortLE(dst, p, (short) 0x2c2);
+        p += 2;
         p = PrefixVarint.write(dst, p, msg.sequence);
         return p <= 16_383 ? p : -1;
     }
@@ -498,8 +500,8 @@ public final class PeerUpdateOmniBuf {
         {
             byte[] dst = enc.ensureFree(2 + PrefixVarint.encodedLength(msg.sequence));
             int p = enc.rawPosition();
-            dst[p++] = (byte) 0xc2;
-            dst[p++] = (byte) 0x2;
+            PrefixVarint.setShortLE(dst, p, (short) 0x2c2);
+            p += 2;
             p = PrefixVarint.write(dst, p, msg.sequence);
             enc.setRawPosition(p);
         }

@@ -136,4 +136,149 @@ class PrefixVarintAndUtf8Test {
         // Utf8Validator.UTF8_ORDER matches true UTF-8 lexicographic byte order
         assertTrue(Utf8Validator.UTF8_ORDER.compare(bmpHigh, supplementary) < 0);
     }
+
+    @Test
+    void writeStringDirectAndBoundedMatchStrictUtf8AcrossLengthsAndUnicode() {
+        String[] cases = {
+            "",
+            "a",
+            "ab",
+            "abc",
+            "abcd",
+            "abcde",
+            "edge-rtr-fra01.core.backbone.net",
+            "a".repeat(127),
+            "b".repeat(128),
+            "c".repeat(256),
+            "Caf\u00E9",
+            "\u00E9abc",
+            "a\u00E9bc",
+            "ab\u00E9c",
+            "abc\u00E9",
+            "abcd\u00E9",
+            "abcde\u00E9f",
+            "\u00E9".repeat(70), // n=70 <= 127, utf8Len=140 > 127 (1->2 byte length header shift)
+            "\u6771".repeat(127), // n=127 <= 127, utf8Len=381 (max 1->2 byte shift)
+            "\uD83D\uDE80", // single 4-byte supplementary codepoint
+            "abc\uD83D\uDE80xyz", // surrogate pair crossing 4-char boundary
+            "a".repeat(120) + "\uD83D\uDE80\uD83D\uDE80\uD83D\uDE80\uD83D\uDE80", // n=128 with emoji
+            "x".repeat(200) + "\u6771\u4EAC", // n=202 > 127 with 3-byte UTF-8
+            "y".repeat(6000) + "\u6771".repeat(2000) // > 5461 chars (header growth)
+        };
+
+        byte[] dst = new byte[40_000];
+        for (String s : cases) {
+            byte[] expectedUtf8 = s.getBytes(StandardCharsets.UTF_8);
+            int expectedHdrLen = PrefixVarint.encodedLength32(expectedUtf8.length);
+
+            int endDirect = Utf8Validator.writeStringDirect(dst, 0, s);
+            assertEquals(expectedHdrLen + expectedUtf8.length, endDirect);
+            PrefixVarint.Decoded decLen = PrefixVarint.decode(dst, 0, endDirect);
+            assertEquals(expectedUtf8.length, decLen.value());
+            assertEquals(s, Utf8Validator.decodeStrict(dst, decLen.bytesRead(), (int) decLen.value()));
+
+            if (s.length() <= 256) {
+                int endBounded = Utf8Validator.writeStringBounded(dst, 0, s);
+                assertEquals(endDirect, endBounded);
+                PrefixVarint.Decoded decBounded = PrefixVarint.decode(dst, 0, endBounded);
+                assertEquals(expectedUtf8.length, decBounded.value());
+                assertEquals(
+                    s,
+                    Utf8Validator.decodeStrict(dst, decBounded.bytesRead(), (int) decBounded.value())
+                );
+
+                int tag = 0x55;
+                int endTagged = Utf8Validator.writeTaggedString1BBounded(dst, 0, tag, s);
+                assertEquals(1 + endDirect, endTagged);
+                assertEquals((byte) tag, dst[0]);
+                PrefixVarint.Decoded decTagged = PrefixVarint.decode(dst, 1, endTagged);
+                assertEquals(expectedUtf8.length, decTagged.value());
+                assertEquals(
+                    s,
+                    Utf8Validator.decodeStrict(dst, 1 + decTagged.bytesRead(), (int) decTagged.value())
+                );
+            } else {
+                assertEquals(-1, Utf8Validator.writeStringBounded(dst, 0, s));
+                assertEquals(-1, Utf8Validator.writeTaggedString1BBounded(dst, 0, 0x55, s));
+            }
+        }
+
+        // Null and boundary checks
+        assertEquals(1, Utf8Validator.writeStringBounded(dst, 0, null));
+        assertEquals((byte) 1, dst[0]);
+        assertEquals(2, Utf8Validator.writeTaggedString1BBounded(dst, 0, 0x35, null));
+        assertEquals((byte) 0x35, dst[0]);
+        assertEquals((byte) 1, dst[1]);
+        assertEquals(-1, Utf8Validator.writeStringBounded(dst, 16_383, null));
+        assertEquals(-1, Utf8Validator.writeTaggedString1BBounded(dst, 16_382, 0x35, null));
+        assertEquals(-1, Utf8Validator.writeStringBounded(dst, 16_380, "abcd"));
+        assertEquals(-1, Utf8Validator.writeTaggedString1BBounded(dst, 16_379, 0x35, "abcd"));
+    }
+
+    @Test
+    void writeStringDirectAndBoundedRejectUnpairedSurrogates() {
+        String[] bad = {
+            "\uD800",
+            "\uDC00",
+            "abc\uD800",
+            "abcd\uD800",
+            "a\uD800b",
+            "abcd\uDC00ef",
+            "\uD800\uD800",
+            "\uDC00\uD800",
+            "x".repeat(130) + "\uD800",
+            "x".repeat(130) + "\uDC00y"
+        };
+        byte[] dst = new byte[CodecPool.DIRECT_SCRATCH_CAPACITY];
+        for (String s : bad) {
+            assertThrows(OmniBufException.class, () -> Utf8Validator.writeStringBounded(dst, 0, s));
+            assertThrows(
+                OmniBufException.class,
+                () -> Utf8Validator.writeTaggedString1BBounded(dst, 0, 0x55, s)
+            );
+            assertThrows(OmniBufException.class, () -> Utf8Validator.writeStringDirect(dst, 0, s));
+        }
+
+        CodecPool.Scratch scratch = CodecPool.acquireScratch();
+        try {
+            for (String s : bad) {
+                assertThrows(OmniBufException.class, () -> scratch.writeStringBounded(0, s));
+                assertThrows(
+                    OmniBufException.class,
+                    () -> scratch.writeTaggedString1BBounded(0, 0x55, s)
+                );
+            }
+            // Verify encoder state cleanly recovers after surrogate exceptions.
+            int end = scratch.writeTaggedString1BBounded(0, 0x55, "Caf\u00E9-\uD83D\uDE80");
+            assertEquals((byte) 0x55, scratch.buf[0]);
+            PrefixVarint.Decoded dec = PrefixVarint.decode(scratch.buf, 1, end);
+            assertEquals(
+                "Caf\u00E9-\uD83D\uDE80",
+                Utf8Validator.decodeStrict(scratch.buf, 1 + dec.bytesRead(), (int) dec.value())
+            );
+            // Verify 1->2 byte length header expansion when n <= 127 expands past 127 UTF-8 bytes.
+            String cjk127 = "\u6771".repeat(127);
+            int endCjk = scratch.writeStringBounded(0, cjk127);
+            assertEquals(2 + 127 * 3, endCjk);
+            PrefixVarint.Decoded decCjk = PrefixVarint.decode(scratch.buf, 0, endCjk);
+            assertEquals(127 * 3, decCjk.value());
+            assertEquals(
+                cjk127,
+                Utf8Validator.decodeStrict(scratch.buf, decCjk.bytesRead(), (int) decCjk.value())
+            );
+            // Verify n in 128..256 and > 256 cutoff.
+            String s200 = "a".repeat(198) + "\u00E9\u00E9";
+            int end200 = scratch.writeStringBounded(0, s200);
+            PrefixVarint.Decoded dec200 = PrefixVarint.decode(scratch.buf, 0, end200);
+            assertEquals(202, dec200.value());
+            assertEquals(
+                s200,
+                Utf8Validator.decodeStrict(scratch.buf, dec200.bytesRead(), (int) dec200.value())
+            );
+            assertEquals(-1, scratch.writeStringBounded(0, "x".repeat(257)));
+            assertEquals(-1, scratch.writeTaggedString1BBounded(16_382, 0x55, null));
+        } finally {
+            scratch.release();
+        }
+    }
 }

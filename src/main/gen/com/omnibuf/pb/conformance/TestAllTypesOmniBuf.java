@@ -330,20 +330,20 @@ public final class TestAllTypesOmniBuf {
         {
             byte[] dst = enc.ensureFree(32);
             int p = enc.rawPosition();
-            dst[p++] = (byte) 0x62;
-            dst[p++] = (byte) 0x3;
+            PrefixVarint.setShortLE(dst, p, (short) 0x362);
+            p += 2;
             PrefixVarint.setIntLE(dst, p, Float.floatToRawIntBits(msg.f13Float32));
             p += 4;
-            dst[p++] = (byte) 0xa6;
-            dst[p++] = (byte) 0x3;
+            PrefixVarint.setShortLE(dst, p, (short) 0x3a6);
+            p += 2;
             PrefixVarint.setLongLE(dst, p, Double.doubleToRawLongBits(msg.f14Float64));
             p += 8;
-            dst[p++] = (byte) 0xd2;
-            dst[p++] = (byte) 0x3;
+            PrefixVarint.setShortLE(dst, p, (short) 0x3d2);
+            p += 2;
             PrefixVarint.setIntLE(dst, p, msg.f15Fixed32);
             p += 4;
-            dst[p++] = (byte) 0x16;
-            dst[p++] = (byte) 0x4;
+            PrefixVarint.setShortLE(dst, p, (short) 0x416);
+            p += 2;
             PrefixVarint.setLongLE(dst, p, msg.f16Fixed64);
             p += 8;
             enc.setRawPosition(p);

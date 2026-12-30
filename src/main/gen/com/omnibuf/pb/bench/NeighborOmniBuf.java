@@ -94,7 +94,7 @@ public final class NeighborOmniBuf {
         int end;
         try {
             byte[] dst = scratch.buf;
-            end = encodeInto(dst, 0, msg);
+            end = encodeInto(scratch, dst, 0, msg);
             if (end >= 0) {
                 return java.util.Arrays.copyOf(dst, end);
             }
@@ -149,14 +149,13 @@ public final class NeighborOmniBuf {
         }
     }
 
-    public static int encodeInto(byte[] dst, int p, OmniBufNeighbor msg) {
+    public static int encodeInto(CodecPool.Scratch scratch, byte[] dst, int p, OmniBufNeighbor msg) {
         if (p > 16361) {
             return -1;
         }
         dst[p++] = (byte) 0x21;
         p = PrefixVarint.writeUint32(dst, p, msg.peerAsn);
-        dst[p++] = (byte) 0x55;
-        p = com.omnibuf.wire.Utf8Validator.writeStringBounded(dst, p, msg.router);
+        p = scratch.writeTaggedString1BBounded(p, 0x55, msg.router);
         if (p < 0) { return -1; }
         dst[p++] = (byte) 0x61;
         p = PrefixVarint.writeUint32(dst, p, msg.latencyUs);

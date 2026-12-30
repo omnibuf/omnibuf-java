@@ -304,10 +304,30 @@ public final class Utf8Validator {
             return p + 1;
         }
         int n = s.length();
-        if (n > 256 || p + n * 3 + 9 > 16_383) {
+        if (n > 256 || (p > 15_606 && p + n * 3 + 9 > 16_383)) {
             return -1;
         }
         return writeStringUtf8Direct(dst, p, s);
+    }
+
+    /**
+     * Writes a 1-byte field tag followed by a length-prefixed strict UTF-8 string directly into
+     * {@code dst[p..]} under the 16,383-byte bounded scratch contract.
+     */
+    public static int writeTaggedString1BBounded(byte[] dst, int p, int tagByte, String s) {
+        if (s == null || s.isEmpty()) {
+            if (p >= 16_382) {
+                return -1;
+            }
+            PrefixVarint.setShortLE(dst, p, (short) (tagByte | 0x0100));
+            return p + 2;
+        }
+        int n = s.length();
+        if (n > 256 || (p > 15_605 && p + n * 3 + 10 > 16_383)) {
+            return -1;
+        }
+        dst[p] = (byte) tagByte;
+        return writeStringUtf8Direct(dst, p + 1, s);
     }
 
     /**
@@ -326,7 +346,7 @@ public final class Utf8Validator {
      * Encodes {@code s} via {@link String#getBytes(java.nio.charset.Charset)} and copies it into
      * {@code dst[p..]} with length prefix and fused SWAR {@code '?'} check for unpaired surrogates.
      * Kept as a single self-contained hot method so callers do not blow C2's inlining node budget
-     * by duplicating {@code String.encodeUTF8} and {@code VarHandle} loops at every string field.
+     * and so encoding remains immune to JVM-wide {@code String.charAt} UTF-16 profile pollution.
      */
     public static int writeStringUtf8Direct(byte[] dst, int p, String s) {
         byte[] utf8 = s.getBytes(StandardCharsets.UTF_8);
