@@ -24,6 +24,8 @@ import com.omnibuf.wire.IntArrayList;
 import com.omnibuf.wire.PrefixVarint;
 import com.omnibuf.wire.Utf8Validator;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -36,6 +38,31 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.LongSupplier;
+import org.apache.avro.Schema;
+import org.apache.avro.io.BinaryDecoder;
+import org.apache.avro.io.BinaryEncoder;
+import org.apache.avro.io.DecoderFactory;
+import org.apache.avro.io.Encoder;
+import org.apache.avro.io.EncoderFactory;
+import org.apache.avro.io.ResolvingDecoder;
+import org.apache.avro.specific.SpecificData;
+import org.apache.avro.specific.SpecificDatumReader;
+import org.apache.avro.specific.SpecificDatumWriter;
+import org.apache.avro.specific.SpecificRecordBase;
+import org.capnproto.ArrayOutputStream;
+import org.capnproto.MessageBuilder;
+import org.capnproto.MessageReader;
+import org.capnproto.PrimitiveList;
+import org.capnproto.SegmentBuilder;
+import org.capnproto.SegmentReader;
+import org.capnproto.Serialize;
+import org.capnproto.StructBuilder;
+import org.capnproto.StructFactory;
+import org.capnproto.StructList;
+import org.capnproto.StructReader;
+import org.capnproto.StructSize;
+import org.capnproto.Text;
+import org.capnproto.TextList;
 import org.msgpack.jackson.dataformat.MessagePackFactory;
 
 /**
@@ -464,6 +491,912 @@ public final class BenchmarkMain {
     }
 
     // ========================================================================
+    // Apache Avro (org.apache.avro:avro) SpecificRecordBase Model & Codec
+    // ========================================================================
+
+    private static final Schema AVRO_PEER_SCHEMA = new Schema.Parser().parse("""
+        {
+          "type": "record",
+          "name": "PeerUpdate",
+          "namespace": "omnibuf.bench.v1",
+          "fields": [
+            {"name": "asn", "type": "int"},
+            {"name": "router_id", "type": "string"},
+            {"name": "active", "type": "boolean"},
+            {"name": "uptime_sec", "type": "long"},
+            {"name": "rssi_dbm", "type": "int"},
+            {"name": "cpu_load", "type": "double"},
+            {"name": "tags", "type": {"type": "array", "items": "string"}},
+            {"name": "prefixes", "type": {"type": "array", "items": "int"}},
+            {"name": "location", "type": {
+              "type": "record",
+              "name": "Location",
+              "fields": [
+                {"name": "region", "type": "string"},
+                {"name": "datacenter", "type": "string"},
+                {"name": "city", "type": "string"},
+                {"name": "rack", "type": "int"},
+                {"name": "latitude", "type": "float"},
+                {"name": "longitude", "type": "float"}
+              ]
+            }},
+            {"name": "neighbors", "type": {"type": "array", "items": {
+              "type": "record",
+              "name": "Neighbor",
+              "fields": [
+                {"name": "peer_asn", "type": "int"},
+                {"name": "router", "type": "string"},
+                {"name": "latency_us", "type": "int"},
+                {"name": "established", "type": "boolean"}
+              ]
+            }}},
+            {"name": "sequence", "type": "long"}
+          ]
+        }
+        """);
+
+    private static final Schema AVRO_LOCATION_SCHEMA = AVRO_PEER_SCHEMA.getField("location").schema();
+    private static final Schema AVRO_NEIGHBOR_SCHEMA =
+        AVRO_PEER_SCHEMA.getField("neighbors").schema().getElementType();
+
+    public static final class AvroLocation extends SpecificRecordBase {
+        public String region = "";
+        public String datacenter = "";
+        public String city = "";
+        public int rack;
+        public float latitude;
+        public float longitude;
+
+        public AvroLocation() {}
+
+        public AvroLocation(
+                String region,
+                String datacenter,
+                String city,
+                int rack,
+                float latitude,
+                float longitude) {
+            this.region = region;
+            this.datacenter = datacenter;
+            this.city = city;
+            this.rack = rack;
+            this.latitude = latitude;
+            this.longitude = longitude;
+        }
+
+        @Override
+        public Schema getSchema() {
+            return AVRO_LOCATION_SCHEMA;
+        }
+
+        @Override
+        public Object get(int field) {
+            return switch (field) {
+                case 0 -> region;
+                case 1 -> datacenter;
+                case 2 -> city;
+                case 3 -> rack;
+                case 4 -> latitude;
+                case 5 -> longitude;
+                default -> throw new IndexOutOfBoundsException(field);
+            };
+        }
+
+        @Override
+        public void put(int field, Object value) {
+            switch (field) {
+                case 0 -> region = value.toString();
+                case 1 -> datacenter = value.toString();
+                case 2 -> city = value.toString();
+                case 3 -> rack = (Integer) value;
+                case 4 -> latitude = (Float) value;
+                case 5 -> longitude = (Float) value;
+                default -> throw new IndexOutOfBoundsException(field);
+            }
+        }
+
+        @Override
+        protected boolean hasCustomCoders() {
+            return true;
+        }
+
+        @Override
+        public void customEncode(Encoder out) throws IOException {
+            out.writeString(region);
+            out.writeString(datacenter);
+            out.writeString(city);
+            out.writeInt(rack);
+            out.writeFloat(latitude);
+            out.writeFloat(longitude);
+        }
+
+        @Override
+        public void customDecode(ResolvingDecoder in) throws IOException {
+            Schema.Field[] fieldOrder = in.readFieldOrderIfDiff();
+            if (fieldOrder == null) {
+                region = in.readString();
+                datacenter = in.readString();
+                city = in.readString();
+                rack = in.readInt();
+                latitude = in.readFloat();
+                longitude = in.readFloat();
+            } else {
+                for (Schema.Field f : fieldOrder) {
+                    switch (f.pos()) {
+                        case 0 -> region = in.readString();
+                        case 1 -> datacenter = in.readString();
+                        case 2 -> city = in.readString();
+                        case 3 -> rack = in.readInt();
+                        case 4 -> latitude = in.readFloat();
+                        case 5 -> longitude = in.readFloat();
+                        default -> throw new IOException("Corrupt ResolvingDecoder");
+                    }
+                }
+            }
+        }
+    }
+
+    public static final class AvroNeighbor extends SpecificRecordBase {
+        public int peerAsn;
+        public String router = "";
+        public int latencyUs;
+        public boolean established;
+
+        public AvroNeighbor() {}
+
+        public AvroNeighbor(int peerAsn, String router, int latencyUs, boolean established) {
+            this.peerAsn = peerAsn;
+            this.router = router;
+            this.latencyUs = latencyUs;
+            this.established = established;
+        }
+
+        @Override
+        public Schema getSchema() {
+            return AVRO_NEIGHBOR_SCHEMA;
+        }
+
+        @Override
+        public Object get(int field) {
+            return switch (field) {
+                case 0 -> peerAsn;
+                case 1 -> router;
+                case 2 -> latencyUs;
+                case 3 -> established;
+                default -> throw new IndexOutOfBoundsException(field);
+            };
+        }
+
+        @Override
+        public void put(int field, Object value) {
+            switch (field) {
+                case 0 -> peerAsn = (Integer) value;
+                case 1 -> router = value.toString();
+                case 2 -> latencyUs = (Integer) value;
+                case 3 -> established = (Boolean) value;
+                default -> throw new IndexOutOfBoundsException(field);
+            }
+        }
+
+        @Override
+        protected boolean hasCustomCoders() {
+            return true;
+        }
+
+        @Override
+        public void customEncode(Encoder out) throws IOException {
+            out.writeInt(peerAsn);
+            out.writeString(router);
+            out.writeInt(latencyUs);
+            out.writeBoolean(established);
+        }
+
+        @Override
+        public void customDecode(ResolvingDecoder in) throws IOException {
+            Schema.Field[] fieldOrder = in.readFieldOrderIfDiff();
+            if (fieldOrder == null) {
+                peerAsn = in.readInt();
+                router = in.readString();
+                latencyUs = in.readInt();
+                established = in.readBoolean();
+            } else {
+                for (Schema.Field f : fieldOrder) {
+                    switch (f.pos()) {
+                        case 0 -> peerAsn = in.readInt();
+                        case 1 -> router = in.readString();
+                        case 2 -> latencyUs = in.readInt();
+                        case 3 -> established = in.readBoolean();
+                        default -> throw new IOException("Corrupt ResolvingDecoder");
+                    }
+                }
+            }
+        }
+    }
+
+    public static final class AvroPeerUpdate extends SpecificRecordBase {
+        public int asn;
+        public String routerId = "";
+        public boolean active;
+        public long uptimeSec;
+        public int rssiDbm;
+        public double cpuLoad;
+        public List<String> tags;
+        public List<Integer> prefixes;
+        public AvroLocation location;
+        public List<AvroNeighbor> neighbors;
+        public long sequence;
+
+        public AvroPeerUpdate() {}
+
+        @Override
+        public Schema getSchema() {
+            return AVRO_PEER_SCHEMA;
+        }
+
+        @Override
+        public Object get(int field) {
+            return switch (field) {
+                case 0 -> asn;
+                case 1 -> routerId;
+                case 2 -> active;
+                case 3 -> uptimeSec;
+                case 4 -> rssiDbm;
+                case 5 -> cpuLoad;
+                case 6 -> tags;
+                case 7 -> prefixes;
+                case 8 -> location;
+                case 9 -> neighbors;
+                case 10 -> sequence;
+                default -> throw new IndexOutOfBoundsException(field);
+            };
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void put(int field, Object value) {
+            switch (field) {
+                case 0 -> asn = (Integer) value;
+                case 1 -> routerId = value.toString();
+                case 2 -> active = (Boolean) value;
+                case 3 -> uptimeSec = (Long) value;
+                case 4 -> rssiDbm = (Integer) value;
+                case 5 -> cpuLoad = (Double) value;
+                case 6 -> tags = (List<String>) value;
+                case 7 -> prefixes = (List<Integer>) value;
+                case 8 -> location = (AvroLocation) value;
+                case 9 -> neighbors = (List<AvroNeighbor>) value;
+                case 10 -> sequence = (Long) value;
+                default -> throw new IndexOutOfBoundsException(field);
+            }
+        }
+
+        @Override
+        protected boolean hasCustomCoders() {
+            return true;
+        }
+
+        @Override
+        public void customEncode(Encoder out) throws IOException {
+            out.writeInt(asn);
+            out.writeString(routerId);
+            out.writeBoolean(active);
+            out.writeLong(uptimeSec);
+            out.writeInt(rssiDbm);
+            out.writeDouble(cpuLoad);
+
+            int tSize = tags.size();
+            out.writeArrayStart();
+            out.setItemCount(tSize);
+            for (int i = 0; i < tSize; i++) {
+                out.startItem();
+                out.writeString(tags.get(i));
+            }
+            out.writeArrayEnd();
+
+            int pSize = prefixes.size();
+            out.writeArrayStart();
+            out.setItemCount(pSize);
+            for (int i = 0; i < pSize; i++) {
+                out.startItem();
+                out.writeInt(prefixes.get(i));
+            }
+            out.writeArrayEnd();
+
+            AvroLocation loc = location != null ? location : new AvroLocation();
+            loc.customEncode(out);
+
+            int nSize = neighbors.size();
+            out.writeArrayStart();
+            out.setItemCount(nSize);
+            for (int i = 0; i < nSize; i++) {
+                out.startItem();
+                neighbors.get(i).customEncode(out);
+            }
+            out.writeArrayEnd();
+
+            out.writeLong(sequence);
+        }
+
+        @Override
+        public void customDecode(ResolvingDecoder in) throws IOException {
+            Schema.Field[] fieldOrder = in.readFieldOrderIfDiff();
+            if (fieldOrder == null) {
+                asn = in.readInt();
+                routerId = in.readString();
+                active = in.readBoolean();
+                uptimeSec = in.readLong();
+                rssiDbm = in.readInt();
+                cpuLoad = in.readDouble();
+
+                long size0 = in.readArrayStart();
+                List<String> tagsList = new ArrayList<>((int) size0);
+                for (; size0 > 0; size0 = in.arrayNext()) {
+                    for (long i = 0; i < size0; i++) {
+                        tagsList.add(in.readString());
+                    }
+                }
+                tags = tagsList;
+
+                long size1 = in.readArrayStart();
+                List<Integer> prefList = new ArrayList<>((int) size1);
+                for (; size1 > 0; size1 = in.arrayNext()) {
+                    for (long i = 0; i < size1; i++) {
+                        prefList.add(in.readInt());
+                    }
+                }
+                prefixes = prefList;
+
+                AvroLocation loc = new AvroLocation();
+                loc.customDecode(in);
+                location = loc;
+
+                long size2 = in.readArrayStart();
+                List<AvroNeighbor> neighList = new ArrayList<>((int) size2);
+                for (; size2 > 0; size2 = in.arrayNext()) {
+                    for (long i = 0; i < size2; i++) {
+                        AvroNeighbor nb = new AvroNeighbor();
+                        nb.customDecode(in);
+                        neighList.add(nb);
+                    }
+                }
+                neighbors = neighList;
+
+                sequence = in.readLong();
+            } else {
+                throw new IOException("Unexpected schema evolution in benchmark");
+            }
+        }
+    }
+
+    private static final class AvroCodec {
+        private final SpecificDatumWriter<AvroPeerUpdate> writer;
+        private final SpecificDatumReader<AvroPeerUpdate> reader;
+        private final ByteArrayOutputStream outBuf;
+        private BinaryEncoder encoder;
+        private BinaryDecoder decoder;
+        private BinaryDecoder lookupDecoder;
+
+        AvroCodec(int initialCapacity) {
+            SpecificData specificData = new SpecificData();
+            specificData.setCustomCoders(true);
+            specificData.setFastReaderEnabled(false);
+            this.writer = new SpecificDatumWriter<>(AVRO_PEER_SCHEMA, specificData);
+            this.reader = new SpecificDatumReader<>(AVRO_PEER_SCHEMA, AVRO_PEER_SCHEMA, specificData);
+            this.outBuf = new ByteArrayOutputStream(initialCapacity);
+        }
+
+        byte[] encode(AvroPeerUpdate msg) {
+            try {
+                outBuf.reset();
+                encoder = EncoderFactory.get().blockingBinaryEncoder(outBuf, encoder);
+                writer.write(msg, encoder);
+                encoder.flush();
+                return outBuf.toByteArray();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        AvroPeerUpdate decode(byte[] raw) {
+            try {
+                decoder = DecoderFactory.get().binaryDecoder(raw, decoder);
+                return reader.read(new AvroPeerUpdate(), decoder);
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        String lookupCity(byte[] raw) {
+            try {
+                lookupDecoder = DecoderFactory.get().binaryDecoder(raw, lookupDecoder);
+                lookupDecoder.readInt(); // asn
+                lookupDecoder.skipString(); // router_id
+                lookupDecoder.readBoolean(); // active
+                lookupDecoder.readLong(); // uptime_sec
+                lookupDecoder.readInt(); // rssi_dbm
+                lookupDecoder.readDouble(); // cpu_load
+                for (long i = lookupDecoder.skipArray(); i != 0; i = lookupDecoder.skipArray()) {
+                    for (long j = 0; j < i; j++) {
+                        lookupDecoder.skipString();
+                    }
+                }
+                for (long i = lookupDecoder.skipArray(); i != 0; i = lookupDecoder.skipArray()) {
+                    for (long j = 0; j < i; j++) {
+                        lookupDecoder.readInt();
+                    }
+                }
+                lookupDecoder.skipString(); // location.region
+                lookupDecoder.skipString(); // location.datacenter
+                return lookupDecoder.readString(); // location.city
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
+
+    // ========================================================================
+    // Cap'n Proto (org.capnproto:runtime) Struct Definitions & Codec
+    // ========================================================================
+
+    private static final class CapnpLocation {
+        static final StructSize STRUCT_SIZE = new StructSize((short) 2, (short) 3);
+
+        static final StructFactory<Builder, Reader> FACTORY = new StructFactory<>() {
+            @Override
+            public Builder constructBuilder(
+                    SegmentBuilder segment, int data, int pointers, int dataSize, short pointerCount) {
+                return new Builder(segment, data, pointers, dataSize, pointerCount);
+            }
+
+            @Override
+            public Reader constructReader(
+                    SegmentReader segment,
+                    int data,
+                    int pointers,
+                    int dataSize,
+                    short pointerCount,
+                    int nestingLimit) {
+                return new Reader(segment, data, pointers, dataSize, pointerCount, nestingLimit);
+            }
+
+            @Override
+            public StructSize structSize() {
+                return STRUCT_SIZE;
+            }
+
+            @Override
+            public Reader asReader(Builder builder) {
+                return builder.asReader();
+            }
+        };
+
+        static final class Builder extends StructBuilder {
+            Builder(SegmentBuilder segment, int data, int pointers, int dataSize, short pointerCount) {
+                super(segment, data, pointers, dataSize, pointerCount);
+            }
+
+            Reader asReader() {
+                return new Reader(segment, data, pointers, dataSize, pointerCount, Integer.MAX_VALUE);
+            }
+
+            void setRack(int value) {
+                _setIntField(0, value);
+            }
+
+            void setLatitude(float value) {
+                _setFloatField(1, value);
+            }
+
+            void setLongitude(float value) {
+                _setFloatField(2, value);
+            }
+
+            void setRegion(String value) {
+                _setPointerField(Text.factory, 0, new Text.Reader(value));
+            }
+
+            void setDatacenter(String value) {
+                _setPointerField(Text.factory, 1, new Text.Reader(value));
+            }
+
+            void setCity(String value) {
+                _setPointerField(Text.factory, 2, new Text.Reader(value));
+            }
+        }
+
+        static final class Reader extends StructReader {
+            Reader(
+                    SegmentReader segment,
+                    int data,
+                    int pointers,
+                    int dataSize,
+                    short pointerCount,
+                    int nestingLimit) {
+                super(segment, data, pointers, dataSize, pointerCount, nestingLimit);
+            }
+
+            int getRack() {
+                return _getIntField(0);
+            }
+
+            float getLatitude() {
+                return _getFloatField(1);
+            }
+
+            float getLongitude() {
+                return _getFloatField(2);
+            }
+
+            Text.Reader getRegion() {
+                return _getPointerField(Text.factory, 0);
+            }
+
+            Text.Reader getDatacenter() {
+                return _getPointerField(Text.factory, 1);
+            }
+
+            Text.Reader getCity() {
+                return _getPointerField(Text.factory, 2);
+            }
+        }
+    }
+
+    private static final class CapnpNeighbor {
+        static final StructSize STRUCT_SIZE = new StructSize((short) 2, (short) 1);
+
+        static final StructFactory<Builder, Reader> FACTORY = new StructFactory<>() {
+            @Override
+            public Builder constructBuilder(
+                    SegmentBuilder segment, int data, int pointers, int dataSize, short pointerCount) {
+                return new Builder(segment, data, pointers, dataSize, pointerCount);
+            }
+
+            @Override
+            public Reader constructReader(
+                    SegmentReader segment,
+                    int data,
+                    int pointers,
+                    int dataSize,
+                    short pointerCount,
+                    int nestingLimit) {
+                return new Reader(segment, data, pointers, dataSize, pointerCount, nestingLimit);
+            }
+
+            @Override
+            public StructSize structSize() {
+                return STRUCT_SIZE;
+            }
+
+            @Override
+            public Reader asReader(Builder builder) {
+                return builder.asReader();
+            }
+        };
+
+        static final StructList.Factory<Builder, Reader> LIST_FACTORY = StructList.newFactory(FACTORY);
+
+        static final class Builder extends StructBuilder {
+            Builder(SegmentBuilder segment, int data, int pointers, int dataSize, short pointerCount) {
+                super(segment, data, pointers, dataSize, pointerCount);
+            }
+
+            Reader asReader() {
+                return new Reader(segment, data, pointers, dataSize, pointerCount, Integer.MAX_VALUE);
+            }
+
+            void setPeerAsn(int value) {
+                _setIntField(0, value);
+            }
+
+            void setLatencyUs(int value) {
+                _setIntField(1, value);
+            }
+
+            void setEstablished(boolean value) {
+                _setBooleanField(64, value);
+            }
+
+            void setRouter(String value) {
+                _setPointerField(Text.factory, 0, new Text.Reader(value));
+            }
+        }
+
+        static final class Reader extends StructReader {
+            Reader(
+                    SegmentReader segment,
+                    int data,
+                    int pointers,
+                    int dataSize,
+                    short pointerCount,
+                    int nestingLimit) {
+                super(segment, data, pointers, dataSize, pointerCount, nestingLimit);
+            }
+
+            int getPeerAsn() {
+                return _getIntField(0);
+            }
+
+            int getLatencyUs() {
+                return _getIntField(1);
+            }
+
+            boolean getEstablished() {
+                return _getBooleanField(64);
+            }
+
+            Text.Reader getRouter() {
+                return _getPointerField(Text.factory, 0);
+            }
+        }
+    }
+
+    private static final class CapnpPeerUpdate {
+        static final StructSize STRUCT_SIZE = new StructSize((short) 5, (short) 5);
+
+        static final StructFactory<Builder, Reader> FACTORY = new StructFactory<>() {
+            @Override
+            public Builder constructBuilder(
+                    SegmentBuilder segment, int data, int pointers, int dataSize, short pointerCount) {
+                return new Builder(segment, data, pointers, dataSize, pointerCount);
+            }
+
+            @Override
+            public Reader constructReader(
+                    SegmentReader segment,
+                    int data,
+                    int pointers,
+                    int dataSize,
+                    short pointerCount,
+                    int nestingLimit) {
+                return new Reader(segment, data, pointers, dataSize, pointerCount, nestingLimit);
+            }
+
+            @Override
+            public StructSize structSize() {
+                return STRUCT_SIZE;
+            }
+
+            @Override
+            public Reader asReader(Builder builder) {
+                return builder.asReader();
+            }
+        };
+
+        static final class Builder extends StructBuilder {
+            Builder(SegmentBuilder segment, int data, int pointers, int dataSize, short pointerCount) {
+                super(segment, data, pointers, dataSize, pointerCount);
+            }
+
+            Reader asReader() {
+                return new Reader(segment, data, pointers, dataSize, pointerCount, Integer.MAX_VALUE);
+            }
+
+            void setAsn(int value) {
+                _setIntField(0, value);
+            }
+
+            void setActive(boolean value) {
+                _setBooleanField(32, value);
+            }
+
+            void setUptimeSec(long value) {
+                _setLongField(1, value);
+            }
+
+            void setRssiDbm(int value) {
+                _setIntField(4, value);
+            }
+
+            void setCpuLoad(double value) {
+                _setDoubleField(3, value);
+            }
+
+            void setSequence(long value) {
+                _setLongField(4, value);
+            }
+
+            void setRouterId(String value) {
+                _setPointerField(Text.factory, 0, new Text.Reader(value));
+            }
+
+            TextList.Builder initTags(int size) {
+                return _initPointerField(TextList.factory, 1, size);
+            }
+
+            PrimitiveList.Int.Builder initPrefixes(int size) {
+                return _initPointerField(PrimitiveList.Int.factory, 2, size);
+            }
+
+            CapnpLocation.Builder initLocation() {
+                return _initPointerField(CapnpLocation.FACTORY, 3, 0);
+            }
+
+            StructList.Builder<CapnpNeighbor.Builder> initNeighbors(int size) {
+                return _initPointerField(CapnpNeighbor.LIST_FACTORY, 4, size);
+            }
+        }
+
+        static final class Reader extends StructReader {
+            Reader(
+                    SegmentReader segment,
+                    int data,
+                    int pointers,
+                    int dataSize,
+                    short pointerCount,
+                    int nestingLimit) {
+                super(segment, data, pointers, dataSize, pointerCount, nestingLimit);
+            }
+
+            int getAsn() {
+                return _getIntField(0);
+            }
+
+            boolean getActive() {
+                return _getBooleanField(32);
+            }
+
+            long getUptimeSec() {
+                return _getLongField(1);
+            }
+
+            int getRssiDbm() {
+                return _getIntField(4);
+            }
+
+            double getCpuLoad() {
+                return _getDoubleField(3);
+            }
+
+            long getSequence() {
+                return _getLongField(4);
+            }
+
+            Text.Reader getRouterId() {
+                return _getPointerField(Text.factory, 0);
+            }
+
+            TextList.Reader getTags() {
+                return _getPointerField(TextList.factory, 1);
+            }
+
+            PrimitiveList.Int.Reader getPrefixes() {
+                return _getPointerField(PrimitiveList.Int.factory, 2);
+            }
+
+            CapnpLocation.Reader getLocation() {
+                return _getPointerField(CapnpLocation.FACTORY, 3);
+            }
+
+            StructList.Reader<CapnpNeighbor.Reader> getNeighbors() {
+                return _getPointerField(CapnpNeighbor.LIST_FACTORY, 4);
+            }
+        }
+    }
+
+    private static byte[] encodeCapnp(MessageBuilder msg, FlatPeerUpdate p) {
+        msg.clearFirstSegment();
+        CapnpPeerUpdate.Builder root = msg.initRoot(CapnpPeerUpdate.FACTORY);
+        root.setAsn(p.asn);
+        root.setActive(p.active);
+        root.setUptimeSec(p.uptimeSec);
+        root.setRssiDbm(p.rssiDbm);
+        root.setCpuLoad(p.cpuLoad);
+        root.setSequence(p.sequence);
+        root.setRouterId(p.routerId);
+
+        int tCount = p.tags.size();
+        TextList.Builder tagsList = root.initTags(tCount);
+        for (int i = 0; i < tCount; i++) {
+            tagsList.set(i, new Text.Reader(p.tags.get(i)));
+        }
+
+        int pCount = p.prefixes.size();
+        PrimitiveList.Int.Builder prefList = root.initPrefixes(pCount);
+        for (int i = 0; i < pCount; i++) {
+            prefList.set(i, p.prefixes.get(i));
+        }
+
+        FlatLocation loc = p.location != null ? p.location : new FlatLocation();
+        CapnpLocation.Builder locBuilder = root.initLocation();
+        locBuilder.setRack(loc.rack);
+        locBuilder.setLatitude(loc.latitude);
+        locBuilder.setLongitude(loc.longitude);
+        locBuilder.setRegion(loc.region);
+        locBuilder.setDatacenter(loc.datacenter);
+        locBuilder.setCity(loc.city);
+
+        int nCount = p.neighbors.size();
+        StructList.Builder<CapnpNeighbor.Builder> neighList = root.initNeighbors(nCount);
+        for (int i = 0; i < nCount; i++) {
+            FlatNeighbor nb = p.neighbors.get(i);
+            CapnpNeighbor.Builder elem = neighList.get(i);
+            elem.setPeerAsn(nb.peerAsn);
+            elem.setLatencyUs(nb.latencyUs);
+            elem.setEstablished(nb.established);
+            elem.setRouter(nb.router);
+        }
+
+        int byteLen = (int) (Serialize.computeSerializedSizeInWords(msg) * 8L);
+        byte[] out = new byte[byteLen];
+        try {
+            Serialize.write(new ArrayOutputStream(ByteBuffer.wrap(out)), msg);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+        return out;
+    }
+
+    private static FlatPeerUpdate decodeCapnp(byte[] raw) {
+        try {
+            MessageReader msg = Serialize.read(ByteBuffer.wrap(raw));
+            CapnpPeerUpdate.Reader root = msg.getRoot(CapnpPeerUpdate.FACTORY);
+            FlatPeerUpdate out = new FlatPeerUpdate();
+            out.asn = root.getAsn();
+            out.routerId = root.getRouterId().toString();
+            out.active = root.getActive();
+            out.uptimeSec = root.getUptimeSec();
+            out.rssiDbm = root.getRssiDbm();
+            out.cpuLoad = root.getCpuLoad();
+
+            TextList.Reader tagsReader = root.getTags();
+            int tLen = tagsReader.size();
+            List<String> tags = new ArrayList<>(tLen);
+            for (int i = 0; i < tLen; i++) {
+                tags.add(tagsReader.get(i).toString());
+            }
+            out.tags = tags;
+
+            PrimitiveList.Int.Reader prefReader = root.getPrefixes();
+            int pLen = prefReader.size();
+            List<Integer> prefs = new ArrayList<>(pLen);
+            for (int i = 0; i < pLen; i++) {
+                prefs.add(prefReader.get(i));
+            }
+            out.prefixes = prefs;
+
+            CapnpLocation.Reader locReader = root.getLocation();
+            out.location = new FlatLocation(
+                locReader.getRegion().toString(),
+                locReader.getDatacenter().toString(),
+                locReader.getCity().toString(),
+                locReader.getRack(),
+                locReader.getLatitude(),
+                locReader.getLongitude()
+            );
+
+            StructList.Reader<CapnpNeighbor.Reader> neighReader = root.getNeighbors();
+            int nLen = neighReader.size();
+            List<FlatNeighbor> neighs = new ArrayList<>(nLen);
+            for (int i = 0; i < nLen; i++) {
+                CapnpNeighbor.Reader nb = neighReader.get(i);
+                neighs.add(
+                    new FlatNeighbor(
+                        nb.getPeerAsn(),
+                        nb.getRouter().toString(),
+                        nb.getLatencyUs(),
+                        nb.getEstablished()
+                    )
+                );
+            }
+            out.neighbors = neighs;
+            out.sequence = root.getSequence();
+            return out;
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static String lookupCapnpCity(byte[] raw) {
+        try {
+            MessageReader msg = Serialize.read(ByteBuffer.wrap(raw));
+            CapnpPeerUpdate.Reader root = msg.getRoot(CapnpPeerUpdate.FACTORY);
+            return root.getLocation().getCity().toString();
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    // ========================================================================
     // Full 11-Field Checksum Helpers (Preventing Partial-Decode Shortcuts)
     // ========================================================================
 
@@ -677,6 +1610,43 @@ public final class BenchmarkMain {
         return h;
     }
 
+    private static long checksumAvro(AvroPeerUpdate m) {
+        long h = 0x9e3779b97f4a7c15L;
+        h = mixLong(h, Integer.toUnsignedLong(m.asn));
+        h = mixString(h, m.routerId);
+        h = mixLong(h, m.active ? 1L : 0L);
+        h = mixLong(h, m.uptimeSec);
+        h = mixLong(h, m.rssiDbm);
+        h = mixLong(h, Double.doubleToRawLongBits(m.cpuLoad));
+        h = mixLong(h, m.tags.size());
+        for (int i = 0, n = m.tags.size(); i < n; i++) {
+            h = mixString(h, m.tags.get(i));
+        }
+        h = mixLong(h, m.prefixes.size());
+        for (int i = 0, n = m.prefixes.size(); i < n; i++) {
+            h = mixLong(h, Integer.toUnsignedLong(m.prefixes.get(i)));
+        }
+        AvroLocation loc = m.location;
+        if (loc != null) {
+            h = mixString(h, loc.region);
+            h = mixString(h, loc.datacenter);
+            h = mixString(h, loc.city);
+            h = mixLong(h, Integer.toUnsignedLong(loc.rack));
+            h = mixLong(h, Float.floatToRawIntBits(loc.latitude));
+            h = mixLong(h, Float.floatToRawIntBits(loc.longitude));
+        }
+        h = mixLong(h, m.neighbors.size());
+        for (int i = 0, n = m.neighbors.size(); i < n; i++) {
+            AvroNeighbor nb = m.neighbors.get(i);
+            h = mixLong(h, Integer.toUnsignedLong(nb.peerAsn));
+            h = mixString(h, nb.router);
+            h = mixLong(h, Integer.toUnsignedLong(nb.latencyUs));
+            h = mixLong(h, nb.established ? 1L : 0L);
+        }
+        h = mixLong(h, m.sequence);
+        return h;
+    }
+
     private static void assertChecksumEqual(String label, long expected, long got) {
         if (expected != got) {
             throw new IllegalStateException(
@@ -860,6 +1830,39 @@ public final class BenchmarkMain {
             h += (nb.peerAsn & 0xFFFF_FFFFL)
                 + touchString(nb.router)
                 + (nb.latencyUs & 0xFFFF_FFFFL)
+                + (nb.established ? 1L : 0L);
+        }
+        return h;
+    }
+
+    private static long digestAvro(AvroPeerUpdate m) {
+        long h = Integer.toUnsignedLong(m.asn)
+            + touchString(m.routerId)
+            + (m.active ? 1L : 0L)
+            + m.uptimeSec
+            + m.rssiDbm
+            + Double.doubleToRawLongBits(m.cpuLoad)
+            + m.sequence;
+        for (int i = 0, n = m.tags.size(); i < n; i++) {
+            h += touchString(m.tags.get(i));
+        }
+        for (int i = 0, n = m.prefixes.size(); i < n; i++) {
+            h += Integer.toUnsignedLong(m.prefixes.get(i));
+        }
+        AvroLocation loc = m.location;
+        if (loc != null) {
+            h += touchString(loc.region)
+                + touchString(loc.datacenter)
+                + touchString(loc.city)
+                + Integer.toUnsignedLong(loc.rack)
+                + Float.floatToRawIntBits(loc.latitude)
+                + Float.floatToRawIntBits(loc.longitude);
+        }
+        for (int i = 0, n = m.neighbors.size(); i < n; i++) {
+            AvroNeighbor nb = m.neighbors.get(i);
+            h += Integer.toUnsignedLong(nb.peerAsn)
+                + touchString(nb.router)
+                + Integer.toUnsignedLong(nb.latencyUs)
                 + (nb.established ? 1L : 0L);
         }
         return h;
@@ -1143,6 +2146,47 @@ public final class BenchmarkMain {
         return msg;
     }
 
+    private static AvroPeerUpdate buildAvroSample(
+            String dcOverride, String firstNeighborRouterOverride, int neighborRepeat) {
+        List<AvroNeighbor> baseNeighbors = List.of(
+            new AvroNeighbor(
+                3356,
+                firstNeighborRouterOverride != null ? firstNeighborRouterOverride : "ae0.fra1.level3.net",
+                850,
+                true
+            ),
+            new AvroNeighbor(1299, "ffm-b5-link.telia.net", 920, true),
+            new AvroNeighbor(174, "be2040.ccr41.fra03.atlas.cogentco.com", 1120, true),
+            new AvroNeighbor(2914, "ae-12.r24.frnkge08.de.bb.gin.ntt.net", 980, false)
+        );
+        List<AvroNeighbor> neighbors = new ArrayList<>(baseNeighbors.size() * neighborRepeat);
+        for (int r = 0; r < neighborRepeat; r++) {
+            for (AvroNeighbor nb : baseNeighbors) {
+                neighbors.add(new AvroNeighbor(nb.peerAsn, nb.router, nb.latencyUs, nb.established));
+            }
+        }
+        AvroPeerUpdate msg = new AvroPeerUpdate();
+        msg.asn = 64512;
+        msg.routerId = "edge-rtr-fra01.core.backbone.net";
+        msg.active = true;
+        msg.uptimeSec = 1_849_203L;
+        msg.rssiDbm = -62;
+        msg.cpuLoad = 0.42875d;
+        msg.tags = new ArrayList<>(List.of("tier1", "ebgp", "eu-central", "ixp-de-cix"));
+        msg.prefixes = new ArrayList<>(SAMPLE_PREFIXES_U32);
+        msg.location = new AvroLocation(
+            "eu-central-1",
+            dcOverride != null ? dcOverride : "FRA-Equinix-FR5",
+            "Frankfurt",
+            42,
+            50.1109f,
+            8.6821f
+        );
+        msg.neighbors = neighbors;
+        msg.sequence = INITIAL_SEQ;
+        return msg;
+    }
+
     // ========================================================================
     // Harness & Environment Detection
     // ========================================================================
@@ -1331,17 +2375,23 @@ public final class BenchmarkMain {
         AnnotatedPeerUpdate annotatedSample = buildAnnotatedSample(null, null, 1);
         PeerUpdate protoSample = buildProtobufSample(null, null, 1);
         FlatPeerUpdate flatSample = buildFlatSample(null, null, 1);
+        AvroPeerUpdate avroSample = buildAvroSample(null, null, 1);
         JacksonPeerUpdate jacksonSample = buildJacksonSample(null, null, 1);
 
         ObjectMapper jsonMapper = new ObjectMapper();
         ObjectMapper msgpackMapper = new ObjectMapper(new MessagePackFactory());
         FlatBufferBuilder fbBuilder = new FlatBufferBuilder(1024);
+        AvroCodec avroCodec = new AvroCodec(1024);
+        MessageBuilder capnpBuilder =
+            new MessageBuilder(ByteBuffer.allocate(1024).order(ByteOrder.LITTLE_ENDIAN));
 
         byte[] omnibufBytes = PeerUpdateOmniBuf.marshal(genSample);
         byte[] annotatedBytes = OmniBufMapper.marshal(annotatedSample);
         byte[] omniProtoBytes = OmniBufProtobuf.marshal(protoSample);
         byte[] protoBytes = protoSample.toByteArray();
         byte[] flatBytes = encodeFlatBuffers(fbBuilder, flatSample);
+        byte[] avroBytes = avroCodec.encode(avroSample);
+        byte[] capnpBytes = encodeCapnp(capnpBuilder, flatSample);
         byte[] msgpackBytes = msgpackMapper.writeValueAsBytes(jacksonSample);
         byte[] jsonBytes = jsonMapper.writeValueAsBytes(jacksonSample);
 
@@ -1356,6 +2406,12 @@ public final class BenchmarkMain {
         }
         if (flatBytes.length != 600) {
             throw new IllegalStateException("Expected FlatBuffers PeerUpdate size 600B, got " + flatBytes.length);
+        }
+        if (avroBytes.length != 313) {
+            throw new IllegalStateException("Expected Avro PeerUpdate size 313B, got " + avroBytes.length);
+        }
+        if (capnpBytes.length != 560) {
+            throw new IllegalStateException("Expected Cap'n Proto PeerUpdate size 560B, got " + capnpBytes.length);
         }
 
         // Upfront 11-field decode checksum parity assertion across all codecs
@@ -1381,6 +2437,16 @@ public final class BenchmarkMain {
             checksumFlatBuffers(decodeFlatBuffers(flatBytes))
         );
         assertChecksumEqual(
+            "Avro (Raw Binary)",
+            canonicalChecksum,
+            checksumAvro(avroCodec.decode(avroBytes))
+        );
+        assertChecksumEqual(
+            "Cap'n Proto",
+            canonicalChecksum,
+            checksumFlatBuffers(decodeCapnp(capnpBytes))
+        );
+        assertChecksumEqual(
             "MessagePack (Jackson)",
             canonicalChecksum,
             checksumJackson(msgpackMapper.readValue(msgpackBytes, JacksonPeerUpdate.class))
@@ -1392,6 +2458,12 @@ public final class BenchmarkMain {
         );
         if (!"Frankfurt".equals(lookupFlatBuffersCity(flatBytes))) {
             throw new IllegalStateException("FlatBuffers zero-copy city lookup mismatch");
+        }
+        if (!"Frankfurt".equals(avroCodec.lookupCity(avroBytes))) {
+            throw new IllegalStateException("Avro city lookup mismatch");
+        }
+        if (!"Frankfurt".equals(lookupCapnpCity(capnpBytes))) {
+            throw new IllegalStateException("Cap'n Proto zero-copy city lookup mismatch");
         }
 
         // Upfront mutate_sequence parity assertion across all codecs
@@ -1416,6 +2488,26 @@ public final class BenchmarkMain {
                 "FlatBuffers mutate_sequence",
                 expectedMutChecksum,
                 checksumFlatBuffers(decodeFlatBuffers(encodeFlatBuffers(fbBuilder, fm)))
+            );
+
+            AvroPeerUpdate am = avroCodec.decode(avroBytes);
+            if (am.location != null && "Frankfurt".equals(am.location.city)) {
+                am.sequence = am.sequence + 1L;
+            }
+            assertChecksumEqual(
+                "Avro mutate_sequence",
+                expectedMutChecksum,
+                checksumAvro(avroCodec.decode(avroCodec.encode(am)))
+            );
+
+            FlatPeerUpdate cm = decodeCapnp(capnpBytes);
+            if (cm.location != null && "Frankfurt".equals(cm.location.city)) {
+                cm.sequence = cm.sequence + 1L;
+            }
+            assertChecksumEqual(
+                "Cap'n Proto mutate_sequence",
+                expectedMutChecksum,
+                checksumFlatBuffers(decodeCapnp(encodeCapnp(capnpBuilder, cm)))
             );
 
             PeerUpdate pm = PeerUpdate.parseFrom(protoBytes);
@@ -1460,14 +2552,20 @@ public final class BenchmarkMain {
         AnnotatedPeerUpdate largeAnnotatedSample = buildAnnotatedSample(largeDc, largeRouter, 1);
         PeerUpdate largeProtoSample = buildProtobufSample(largeDc, largeRouter, 1);
         FlatPeerUpdate largeFlatSample = buildFlatSample(largeDc, largeRouter, 1);
+        AvroPeerUpdate largeAvroSample = buildAvroSample(largeDc, largeRouter, 1);
         JacksonPeerUpdate largeJacksonSample = buildJacksonSample(largeDc, largeRouter, 1);
         FlatBufferBuilder largeFbBuilder = new FlatBufferBuilder(65_536);
+        AvroCodec largeAvroCodec = new AvroCodec(65_536);
+        MessageBuilder largeCapnpBuilder =
+            new MessageBuilder(ByteBuffer.allocate(65_536).order(ByteOrder.LITTLE_ENDIAN));
 
         byte[] largeOmnibufBytes = PeerUpdateOmniBuf.marshal(largeGenSample);
         byte[] largeAnnotatedBytes = OmniBufMapper.marshal(largeAnnotatedSample);
         byte[] largeOmniProtoBytes = OmniBufProtobuf.marshal(largeProtoSample);
         byte[] largeProtoBytes = largeProtoSample.toByteArray();
         byte[] largeFlatBytes = encodeFlatBuffers(largeFbBuilder, largeFlatSample);
+        byte[] largeAvroBytes = largeAvroCodec.encode(largeAvroSample);
+        byte[] largeCapnpBytes = encodeCapnp(largeCapnpBuilder, largeFlatSample);
         byte[] largeMsgpackBytes = msgpackMapper.writeValueAsBytes(largeJacksonSample);
         byte[] largeJsonBytes = jsonMapper.writeValueAsBytes(largeJacksonSample);
 
@@ -1485,6 +2583,16 @@ public final class BenchmarkMain {
             checksumFlatBuffers(decodeFlatBuffers(largeFlatBytes))
         );
         assertChecksumEqual(
+            "Large Avro",
+            largeChecksum,
+            checksumAvro(largeAvroCodec.decode(largeAvroBytes))
+        );
+        assertChecksumEqual(
+            "Large Cap'n Proto",
+            largeChecksum,
+            checksumFlatBuffers(decodeCapnp(largeCapnpBytes))
+        );
+        assertChecksumEqual(
             "Large Protobuf",
             largeChecksum,
             checksumProtobuf(PeerUpdate.parseFrom(largeProtoBytes))
@@ -1496,12 +2604,18 @@ public final class BenchmarkMain {
         OmniBufPeerUpdate manyGenSample = buildGeneratedSample(null, null, 8);
         PeerUpdate manyProtoSample = buildProtobufSample(null, null, 8);
         FlatPeerUpdate manyFlatSample = buildFlatSample(null, null, 8);
+        AvroPeerUpdate manyAvroSample = buildAvroSample(null, null, 8);
         JacksonPeerUpdate manyJacksonSample = buildJacksonSample(null, null, 8);
         FlatBufferBuilder growFbBuilder = new FlatBufferBuilder(32_768);
+        AvroCodec growAvroCodec = new AvroCodec(32_768);
+        MessageBuilder growCapnpBuilder =
+            new MessageBuilder(ByteBuffer.allocate(32_768).order(ByteOrder.LITTLE_ENDIAN));
 
         byte[] manyOmnibufBytes = PeerUpdateOmniBuf.marshal(manyGenSample);
         byte[] manyProtoBytes = manyProtoSample.toByteArray();
         byte[] manyFlatBytes = encodeFlatBuffers(growFbBuilder, manyFlatSample);
+        byte[] manyAvroBytes = growAvroCodec.encode(manyAvroSample);
+        byte[] manyCapnpBytes = encodeCapnp(growCapnpBuilder, manyFlatSample);
         byte[] manyMsgpackBytes = msgpackMapper.writeValueAsBytes(manyJacksonSample);
         byte[] manyJsonBytes = jsonMapper.writeValueAsBytes(manyJacksonSample);
 
@@ -1536,6 +2650,26 @@ public final class BenchmarkMain {
                 checksumFlatBuffers(decodeFlatBuffers(encodeFlatBuffers(growFbBuilder, fg)))
             );
 
+            AvroPeerUpdate ag = growAvroCodec.decode(manyAvroBytes);
+            if (ag.location != null && "Frankfurt".equals(ag.location.city)) {
+                ag.location.datacenter = largeDc;
+            }
+            assertChecksumEqual(
+                "Avro mutate_embedded_grow",
+                expectedGrowChecksum,
+                checksumAvro(growAvroCodec.decode(growAvroCodec.encode(ag)))
+            );
+
+            FlatPeerUpdate cg = decodeCapnp(manyCapnpBytes);
+            if (cg.location != null && "Frankfurt".equals(cg.location.city)) {
+                cg.location.datacenter = largeDc;
+            }
+            assertChecksumEqual(
+                "Cap'n Proto mutate_embedded_grow",
+                expectedGrowChecksum,
+                checksumFlatBuffers(decodeCapnp(encodeCapnp(growCapnpBuilder, cg)))
+            );
+
             PeerUpdate pg = PeerUpdate.parseFrom(manyProtoBytes);
             PeerUpdate.Builder pgb = pg.toBuilder();
             if ("Frankfurt".equals(pg.getLocation().getCity())) {
@@ -1566,7 +2700,9 @@ public final class BenchmarkMain {
             arch,
             cpu
         );
-        System.out.println("Workload: Canonical PeerUpdate (366B OmniBuf, 341B Protobuf, 600B FlatBuffers)");
+        System.out.println(
+            "Workload: Canonical PeerUpdate (366B OmniBuf, 341B Protobuf, 313B Avro, 560B Cap'n Proto, 600B FlatBuffers)"
+        );
         System.out.println("============================================================================");
 
         // 1. Full Message Encode Speed
@@ -1610,6 +2746,22 @@ public final class BenchmarkMain {
                 false,
                 smokeMode,
                 () -> consumeBytes(encodeFlatBuffers(fbBuilder, flatSample))
+            ),
+            runBenchmark(
+                "Avro (Raw Binary)",
+                avroBytes.length,
+                false,
+                false,
+                smokeMode,
+                () -> consumeBytes(avroCodec.encode(avroSample))
+            ),
+            runBenchmark(
+                "Cap'n Proto",
+                capnpBytes.length,
+                false,
+                false,
+                smokeMode,
+                () -> consumeBytes(encodeCapnp(capnpBuilder, flatSample))
             ),
             runBenchmark(
                 "MessagePack (Jackson)",
@@ -1697,6 +2849,22 @@ public final class BenchmarkMain {
                 () -> digestFlatBuffers(decodeFlatBuffers(flatBytes))
             ),
             runBenchmark(
+                "Avro (Raw Binary)",
+                null,
+                false,
+                false,
+                smokeMode,
+                () -> digestAvro(avroCodec.decode(avroBytes))
+            ),
+            runBenchmark(
+                "Cap'n Proto",
+                null,
+                false,
+                false,
+                smokeMode,
+                () -> digestFlatBuffers(decodeCapnp(capnpBytes))
+            ),
+            runBenchmark(
                 "MessagePack (Jackson)",
                 null,
                 false,
@@ -1758,6 +2926,34 @@ public final class BenchmarkMain {
                 smokeMode,
                 () -> {
                     String city = lookupFlatBuffersCity(flatBytes);
+                    if (!"Frankfurt".equals(city)) {
+                        throw new IllegalStateException("Expected Frankfurt");
+                    }
+                    return city.charAt(0);
+                }
+            ),
+            runBenchmark(
+                "Cap'n Proto",
+                null,
+                false,
+                false,
+                smokeMode,
+                () -> {
+                    String city = lookupCapnpCity(capnpBytes);
+                    if (!"Frankfurt".equals(city)) {
+                        throw new IllegalStateException("Expected Frankfurt");
+                    }
+                    return city.charAt(0);
+                }
+            ),
+            runBenchmark(
+                "Avro (Raw Binary)",
+                null,
+                false,
+                false,
+                smokeMode,
+                () -> {
+                    String city = avroCodec.lookupCity(avroBytes);
                     if (!"Frankfurt".equals(city)) {
                         throw new IllegalStateException("Expected Frankfurt");
                     }
@@ -1862,6 +3058,34 @@ public final class BenchmarkMain {
                         m.sequence = m.sequence + 1L;
                     }
                     return consumeBytes(encodeFlatBuffers(fbBuilder, m));
+                }
+            ),
+            runBenchmark(
+                "Avro (Raw Binary)",
+                null,
+                false,
+                false,
+                smokeMode,
+                () -> {
+                    AvroPeerUpdate m = avroCodec.decode(avroBytes);
+                    if (m.location != null && "Frankfurt".equals(m.location.city)) {
+                        m.sequence = m.sequence + 1L;
+                    }
+                    return consumeBytes(avroCodec.encode(m));
+                }
+            ),
+            runBenchmark(
+                "Cap'n Proto",
+                null,
+                false,
+                false,
+                smokeMode,
+                () -> {
+                    FlatPeerUpdate m = decodeCapnp(capnpBytes);
+                    if (m.location != null && "Frankfurt".equals(m.location.city)) {
+                        m.sequence = m.sequence + 1L;
+                    }
+                    return consumeBytes(encodeCapnp(capnpBuilder, m));
                 }
             ),
             runBenchmark(
@@ -1972,6 +3196,22 @@ public final class BenchmarkMain {
                 () -> consumeBytes(encodeFlatBuffers(largeFbBuilder, largeFlatSample))
             ),
             runBenchmark(
+                "Avro (Raw Binary)",
+                largeAvroBytes.length,
+                false,
+                false,
+                smokeMode,
+                () -> consumeBytes(largeAvroCodec.encode(largeAvroSample))
+            ),
+            runBenchmark(
+                "Cap'n Proto",
+                largeCapnpBytes.length,
+                false,
+                false,
+                smokeMode,
+                () -> consumeBytes(encodeCapnp(largeCapnpBuilder, largeFlatSample))
+            ),
+            runBenchmark(
                 "MessagePack (Jackson)",
                 largeMsgpackBytes.length,
                 false,
@@ -2045,6 +3285,34 @@ public final class BenchmarkMain {
                         m.location.datacenter = largeDc;
                     }
                     return consumeBytes(encodeFlatBuffers(growFbBuilder, m));
+                }
+            ),
+            runBenchmark(
+                "Avro (Raw Binary)",
+                null,
+                false,
+                false,
+                smokeMode,
+                () -> {
+                    AvroPeerUpdate m = growAvroCodec.decode(manyAvroBytes);
+                    if (m.location != null && "Frankfurt".equals(m.location.city)) {
+                        m.location.datacenter = largeDc;
+                    }
+                    return consumeBytes(growAvroCodec.encode(m));
+                }
+            ),
+            runBenchmark(
+                "Cap'n Proto",
+                null,
+                false,
+                false,
+                smokeMode,
+                () -> {
+                    FlatPeerUpdate m = decodeCapnp(manyCapnpBytes);
+                    if (m.location != null && "Frankfurt".equals(m.location.city)) {
+                        m.location.datacenter = largeDc;
+                    }
+                    return consumeBytes(encodeCapnp(growCapnpBuilder, m));
                 }
             ),
             runBenchmark(

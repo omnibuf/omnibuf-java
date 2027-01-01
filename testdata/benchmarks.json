@@ -11,42 +11,52 @@
     "unit" : "ns",
     "results" : [ {
       "name" : "OmniBuf (Generated)",
-      "nsPerOp" : 267,
-      "opsPerSec" : 3746014,
+      "nsPerOp" : 189,
+      "opsPerSec" : 5296234,
       "wireBytes" : 366,
       "highlight" : true,
       "baseline" : true
     }, {
       "name" : "Protobuf (protobuf-java)",
-      "nsPerOp" : 274,
-      "opsPerSec" : 3655320,
+      "nsPerOp" : 190,
+      "opsPerSec" : 5263119,
       "wireBytes" : 341
     }, {
+      "name" : "Cap'n Proto",
+      "nsPerOp" : 342,
+      "opsPerSec" : 2920209,
+      "wireBytes" : 560
+    }, {
+      "name" : "Avro (Raw Binary)",
+      "nsPerOp" : 441,
+      "opsPerSec" : 2265012,
+      "wireBytes" : 313
+    }, {
       "name" : "OmniBuf (@OmniBufField)",
-      "nsPerOp" : 666,
-      "opsPerSec" : 1502215,
+      "nsPerOp" : 472,
+      "opsPerSec" : 2120589,
       "wireBytes" : 366,
       "highlight" : true
     }, {
       "name" : "FlatBuffers",
-      "nsPerOp" : 1021,
-      "opsPerSec" : 979902,
+      "nsPerOp" : 780,
+      "opsPerSec" : 1282710,
       "wireBytes" : 600
     }, {
       "name" : "OmniBuf (Protobuf)",
-      "nsPerOp" : 1323,
-      "opsPerSec" : 756026,
+      "nsPerOp" : 1012,
+      "opsPerSec" : 987752,
       "wireBytes" : 366,
       "highlight" : true
     }, {
       "name" : "JSON (Jackson)",
-      "nsPerOp" : 1936,
-      "opsPerSec" : 516520,
+      "nsPerOp" : 1465,
+      "opsPerSec" : 682396,
       "wireBytes" : 803
     }, {
       "name" : "MessagePack (Jackson)",
-      "nsPerOp" : 2177,
-      "opsPerSec" : 459293,
+      "nsPerOp" : 1736,
+      "opsPerSec" : 576060,
       "wireBytes" : 626
     } ]
   }, {
@@ -55,36 +65,44 @@
     "unit" : "ns",
     "results" : [ {
       "name" : "OmniBuf (Generated)",
-      "nsPerOp" : 338,
-      "opsPerSec" : 2956033,
+      "nsPerOp" : 256,
+      "opsPerSec" : 3902486,
       "highlight" : true,
       "baseline" : true
     }, {
       "name" : "FlatBuffers",
-      "nsPerOp" : 629,
-      "opsPerSec" : 1590343
+      "nsPerOp" : 513,
+      "opsPerSec" : 1949493
     }, {
       "name" : "OmniBuf (@OmniBufField)",
-      "nsPerOp" : 766,
-      "opsPerSec" : 1306141,
+      "nsPerOp" : 627,
+      "opsPerSec" : 1593941,
       "highlight" : true
     }, {
       "name" : "Protobuf (protobuf-java)",
-      "nsPerOp" : 907,
-      "opsPerSec" : 1102800
+      "nsPerOp" : 775,
+      "opsPerSec" : 1290283
+    }, {
+      "name" : "Avro (Raw Binary)",
+      "nsPerOp" : 776,
+      "opsPerSec" : 1288218
+    }, {
+      "name" : "Cap'n Proto",
+      "nsPerOp" : 841,
+      "opsPerSec" : 1189704
     }, {
       "name" : "OmniBuf (Protobuf)",
-      "nsPerOp" : 2372,
-      "opsPerSec" : 421520,
+      "nsPerOp" : 1863,
+      "opsPerSec" : 536898,
       "highlight" : true
     }, {
       "name" : "JSON (Jackson)",
-      "nsPerOp" : 2600,
-      "opsPerSec" : 384622
+      "nsPerOp" : 2022,
+      "opsPerSec" : 494494
     }, {
       "name" : "MessagePack (Jackson)",
-      "nsPerOp" : 2961,
-      "opsPerSec" : 337694
+      "nsPerOp" : 2421,
+      "opsPerSec" : 413027
     } ]
   }, {
     "id" : "lookup_city",
@@ -92,26 +110,34 @@
     "unit" : "ns",
     "results" : [ {
       "name" : "FlatBuffers",
-      "nsPerOp" : 22,
-      "opsPerSec" : 46335961
+      "nsPerOp" : 16,
+      "opsPerSec" : 61132452
+    }, {
+      "name" : "Cap'n Proto",
+      "nsPerOp" : 56,
+      "opsPerSec" : 17787852
+    }, {
+      "name" : "Avro (Raw Binary)",
+      "nsPerOp" : 61,
+      "opsPerSec" : 16402736
     }, {
       "name" : "OmniBuf (Generated)",
-      "nsPerOp" : 101,
-      "opsPerSec" : 9887115,
+      "nsPerOp" : 79,
+      "opsPerSec" : 12585990,
       "highlight" : true,
       "baseline" : true
     }, {
       "name" : "Protobuf (protobuf-java)",
-      "nsPerOp" : 905,
-      "opsPerSec" : 1104680
+      "nsPerOp" : 770,
+      "opsPerSec" : 1299428
     }, {
       "name" : "JSON (Jackson)",
-      "nsPerOp" : 2587,
-      "opsPerSec" : 386545
+      "nsPerOp" : 2018,
+      "opsPerSec" : 495601
     }, {
       "name" : "MessagePack (Jackson)",
-      "nsPerOp" : 2934,
-      "opsPerSec" : 340797
+      "nsPerOp" : 2470,
+      "opsPerSec" : 404831
     } ]
   }, {
     "id" : "mutate_sequence",
@@ -119,69 +145,87 @@
     "unit" : "ns",
     "results" : [ {
       "name" : "OmniBuf (Generated)",
-      "nsPerOp" : 304,
-      "opsPerSec" : 3290603,
+      "nsPerOp" : 237,
+      "opsPerSec" : 4217082,
       "highlight" : true,
       "baseline" : true
     }, {
+      "name" : "Cap'n Proto",
+      "nsPerOp" : 809,
+      "opsPerSec" : 1235494
+    }, {
       "name" : "Protobuf (protobuf-java)",
-      "nsPerOp" : 1298,
-      "opsPerSec" : 770631
+      "nsPerOp" : 1036,
+      "opsPerSec" : 965222
+    }, {
+      "name" : "Avro (Raw Binary)",
+      "nsPerOp" : 1087,
+      "opsPerSec" : 919843
     }, {
       "name" : "FlatBuffers",
-      "nsPerOp" : 1430,
-      "opsPerSec" : 699440
+      "nsPerOp" : 1103,
+      "opsPerSec" : 906899
     }, {
       "name" : "JSON (Jackson)",
-      "nsPerOp" : 4680,
-      "opsPerSec" : 213691
+      "nsPerOp" : 3382,
+      "opsPerSec" : 295665
     }, {
       "name" : "MessagePack (Jackson)",
-      "nsPerOp" : 5906,
-      "opsPerSec" : 169315
+      "nsPerOp" : 4313,
+      "opsPerSec" : 231881
     } ]
   }, {
     "id" : "encode_nested_shift",
     "title" : "Large Embedded Message Encode",
     "unit" : "ns",
     "results" : [ {
-      "name" : "Protobuf (protobuf-java)",
-      "nsPerOp" : 4376,
-      "opsPerSec" : 228513,
-      "wireBytes" : 39227
-    }, {
       "name" : "OmniBuf (Generated)",
-      "nsPerOp" : 4425,
-      "opsPerSec" : 225977,
+      "nsPerOp" : 3385,
+      "opsPerSec" : 295418,
       "wireBytes" : 39256,
       "highlight" : true,
       "baseline" : true
     }, {
+      "name" : "Protobuf (protobuf-java)",
+      "nsPerOp" : 3929,
+      "opsPerSec" : 254530,
+      "wireBytes" : 39227
+    }, {
       "name" : "OmniBuf (@OmniBufField)",
-      "nsPerOp" : 5052,
-      "opsPerSec" : 197948,
+      "nsPerOp" : 4049,
+      "opsPerSec" : 246972,
       "wireBytes" : 39256,
       "highlight" : true
+    }, {
+      "name" : "Cap'n Proto",
+      "nsPerOp" : 4711,
+      "opsPerSec" : 212267,
+      "wireBytes" : 39448
     }, {
       "name" : "OmniBuf (Protobuf)",
-      "nsPerOp" : 5930,
-      "opsPerSec" : 168647,
+      "nsPerOp" : 5067,
+      "opsPerSec" : 197352,
       "wireBytes" : 39256,
       "highlight" : true
     }, {
+      "name" : "Avro (Raw Binary)",
+      "nsPerOp" : 5400,
+      "opsPerSec" : 185199,
+      "wireBytes" : 39196
+    }, {
       "name" : "JSON (Jackson)",
-      "nsPerOp" : 64677,
-      "opsPerSec" : 15461,
+      "nsPerOp" : 49297,
+      "opsPerSec" : 20285,
       "wireBytes" : 39681
     }, {
       "name" : "FlatBuffers",
-      "nsPerOp" : 77202,
-      "opsPerSec" : 12953,
+      "nsPerOp" : 59489,
+      "opsPerSec" : 16810,
       "wireBytes" : 39488
     }, {
       "name" : "MessagePack (Jackson)",
-      "nsPerOp" : 118355,
-      "opsPerSec" : 8449,
+      "nsPerOp" : 91431,
+      "opsPerSec" : 10937,
       "wireBytes" : 39508
     } ]
   }, {
@@ -190,26 +234,34 @@
     "unit" : "ns",
     "results" : [ {
       "name" : "OmniBuf (Generated)",
-      "nsPerOp" : 2864,
-      "opsPerSec" : 349102,
+      "nsPerOp" : 2372,
+      "opsPerSec" : 421602,
       "highlight" : true,
       "baseline" : true
     }, {
+      "name" : "Cap'n Proto",
+      "nsPerOp" : 5595,
+      "opsPerSec" : 178746
+    }, {
+      "name" : "Avro (Raw Binary)",
+      "nsPerOp" : 6253,
+      "opsPerSec" : 159926
+    }, {
       "name" : "Protobuf (protobuf-java)",
-      "nsPerOp" : 24016,
-      "opsPerSec" : 41638
+      "nsPerOp" : 18995,
+      "opsPerSec" : 52645
     }, {
       "name" : "FlatBuffers",
-      "nsPerOp" : 46354,
-      "opsPerSec" : 21573
+      "nsPerOp" : 35504,
+      "opsPerSec" : 28166
     }, {
       "name" : "JSON (Jackson)",
-      "nsPerOp" : 51545,
-      "opsPerSec" : 19400
+      "nsPerOp" : 38396,
+      "opsPerSec" : 26045
     }, {
       "name" : "MessagePack (Jackson)",
-      "nsPerOp" : 84951,
-      "opsPerSec" : 11772
+      "nsPerOp" : 66109,
+      "opsPerSec" : 15127
     } ]
   } ]
 }
